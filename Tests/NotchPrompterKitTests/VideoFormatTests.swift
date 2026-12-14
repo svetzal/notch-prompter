@@ -158,3 +158,22 @@ struct MovieShapeTests {
         #expect(abs(centre.y - 304) < 1e-9)
     }
 }
+
+@Suite("Encoded size")
+struct EncodedSizeTests {
+
+    @Test("a display is recorded at its own pixels, on an even size")
+    func display() {
+        #expect(PixelSize(points: CGSize(width: 1_728, height: 1_117), scale: 2) == PixelSize(width: 3_456, height: 2_234))
+        #expect(PixelSize(points: CGSize(width: 1_367, height: 768), scale: 1) == PixelSize(width: 1_366, height: 768))
+    }
+
+    @Test("an uncut take keeps the camera's whole frame; a cut one is the kept region", arguments: [
+        (PixelSize(width: 1_920, height: 1_080), VideoFormat.horizontal, PixelSize(width: 1_920, height: 1_080)),
+        (PixelSize(width: 1_552, height: 875), VideoFormat.horizontal, PixelSize(width: 1_552, height: 874)),
+        (PixelSize(width: 1_920, height: 1_080), VideoFormat.vertical, PixelSize(width: 608, height: 1_080))
+    ])
+    func size(source: PixelSize, format: VideoFormat, expected: PixelSize) {
+        #expect(VideoCrop(source: source, format: format).encodedSize == expected)
+    }
+}

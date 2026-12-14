@@ -57,6 +57,8 @@ public struct CaptureAccess: Equatable, Sendable {
     public enum Medium: Equatable, Sendable {
         case camera
         case microphone
+        /// The choice and its notices are in ``ScreenSource``.
+        case screen
     }
 
     /// Something the window should say about permission, with a way to fix it if there is one.
@@ -90,14 +92,19 @@ public struct CaptureAccess: Equatable, Sendable {
     }
 
     public var notices: [Notice] {
-        [notice(for: .camera, status: camera), notice(for: .microphone, status: microphone)].compactMap { $0 }
+        [
+            notice(
+                for: .camera, status: camera,
+                title: "Camera access is off", consequence: "Notch Prompter cannot show or record your camera."
+            ),
+            notice(
+                for: .microphone, status: microphone,
+                title: "Microphone access is off", consequence: "Takes will record without sound."
+            )
+        ].compactMap { $0 }
     }
 
-    private func notice(for medium: Medium, status: Status) -> Notice? {
-        let (title, consequence) = switch medium {
-        case .camera: ("Camera access is off", "Notch Prompter cannot show or record your camera.")
-        case .microphone: ("Microphone access is off", "Takes will record without sound.")
-        }
+    private func notice(for medium: Medium, status: Status, title: String, consequence: String) -> Notice? {
         switch status {
         case .authorized, .notDetermined:
             return nil

@@ -55,7 +55,7 @@ public enum VideoFormat: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// A frame size in whole pixels.
-public struct PixelSize: Hashable, Sendable, CustomStringConvertible {
+public struct PixelSize: Hashable, Codable, Sendable, CustomStringConvertible {
 
     public let width: Int
     public let height: Int
@@ -70,6 +70,14 @@ public struct PixelSize: Hashable, Sendable, CustomStringConvertible {
     public init(displaying naturalSize: CGSize, transform: CGAffineTransform) {
         let shown = CGRect(origin: .zero, size: naturalSize).applying(transform)
         self.init(width: Int(abs(shown.width).rounded()), height: Int(abs(shown.height).rounded()))
+    }
+
+    /// The pixels behind a display of `points` at `scale` pixels per point,
+    /// at the even size encoders need.
+    public init(points: CGSize, scale: Double) {
+        let width = Int((points.width * scale).rounded())
+        let height = Int((points.height * scale).rounded())
+        self.init(width: width - width % 2, height: height - height % 2)
     }
 
     public var description: String {
@@ -101,6 +109,12 @@ public struct VideoCrop: Equatable, Sendable {
     /// format's shape, the take records the camera's frame as it comes.
     public var needsCrop: Bool {
         !format.hasShape(of: source)
+    }
+
+    /// The size the movie is written at: the kept region when the frame must
+    /// be cut, otherwise the whole frame, at the even size encoders need.
+    public var encodedSize: PixelSize {
+        needsCrop ? output : PixelSize(width: Self.evenFloor(source.width), height: Self.evenFloor(source.height))
     }
 
     /// The kept region's top-left corner, in the camera's pixels.
