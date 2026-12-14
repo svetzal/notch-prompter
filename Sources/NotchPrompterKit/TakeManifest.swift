@@ -1,6 +1,7 @@
 import Foundation
 
-/// What a folder take's `take.json` says about its files.
+/// What a take's `take.json` says about its files: the one in a take's
+/// folder, or the one beside the movie of a take of the camera alone.
 ///
 /// Other tools read this, so fields are added, never renamed or removed, and
 /// ``version`` goes up when a reader must treat the file differently. Every
@@ -27,6 +28,16 @@ public struct TakeManifest: Codable, Equatable, Sendable {
         public init(name: String, scale: Double) {
             self.name = name
             self.scale = scale
+        }
+    }
+
+    /// A moment that the person marked while the take recorded.
+    public struct Marker: Codable, Equatable, Sendable {
+        /// Seconds into the take.
+        public let time: Double
+
+        public init(time: Double) {
+            self.time = time
         }
     }
 
@@ -92,15 +103,18 @@ public struct TakeManifest: Codable, Equatable, Sendable {
     /// Seconds. Missing while the take records, and after a crash.
     public var duration: Double?
     public var script: Script?
-    public var display: Display
+    /// Missing for a take of the camera alone.
+    public var display: Display?
     public var camera: Camera?
     /// Missing when the screen gave no usable file.
     public var screen: Screen?
     /// Why the screen recording stopped early or gave no file.
     public var screenProblem: String?
+    /// In time order. Missing when there are none.
+    public var markers: [Marker]?
 
     /// A take that is about to start.
-    public init(startedAt: Date, script: Script?, display: Display) {
+    public init(startedAt: Date, script: Script?, display: Display?) {
         self.startedAt = startedAt
         self.script = script
         self.display = display

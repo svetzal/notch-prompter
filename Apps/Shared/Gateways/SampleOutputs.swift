@@ -104,6 +104,11 @@ final class SampleOutputs: NSObject, @unchecked Sendable {
         queue.async { self.recording = recording }
     }
 
+    /// Marks a moment on the host clock in the take under way, if there is one.
+    func addMarker(at moment: CMTime) {
+        queue.async { self.recording?.addMarker(at: moment, on: CMClockGetHostTimeClock()) }
+    }
+
     /// Ends the take under way, if there is one. `note` says why, when nobody asked for it.
     func endRecording(note: String? = nil) {
         queue.async {

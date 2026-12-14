@@ -185,11 +185,63 @@ struct TakeSyncTests {
         take.duration = 3
         take.recordsScreen = false
         let starts = Mutex<[Date]>([])
-        take.didStart = { start in starts.withLock { $0.append(start) } }
+        take.onEvent = { event in
+            if case .started(let start) = event { starts.withLock { $0.append(start) } }
+        }
         let folder = try TemporaryFolder()
         let report = try await take.record(into: folder.url)
 
         #expect(starts.withLock { $0 } == [report.startedAt])
+    }
+
+    @Test(
+        "a marker is at the moment it was made, in step with the picture, whatever the clocks do and however late it arrives",
+        arguments: [(0, 0), (0.0005, 0.0003), (-0.0005, -0.0003)] as [(Double, Double)]
+    )
+    func markers(sessionClockDrift: Double, microphoneDrift: Double) async throws {
+        var take = SyntheticTake()
+        take.sessionClockDrift = sessionClockDrift
+        take.microphoneDrift = microphoneDrift
+        take.markers = take.events
+        take.markerDelay = 0.3
+        let (report, camera, screen) = try await record(take)
+
+        #expect(report.markers.count == take.events.count)
+        for (marker, flashes) in zip(report.markers, zip(camera.flashes, screen.flashes)) {
+            #expect(abs(marker.time - flashes.0) < 0.001)
+            #expect(abs(marker.time - flashes.1) < 0.001)
+        }
+    }
+
+    @Test("a moment before time zero or after the end is not a marker, and each marker is reported as it is made")
+    func markersOutsideTheTake() async throws {
+        var take = SyntheticTake()
+        take.duration = 10
+        take.recordsScreen = false
+        take.markers = [-2, 4, 6, 10.5]
+        take.markerDelay = -1
+        let counts = Mutex<[Int]>([])
+        take.onEvent = { event in
+            if case .markersChanged(let markers) = event { counts.withLock { $0.append(markers.count) } }
+        }
+        let folder = try TemporaryFolder()
+        let report = try await take.record(into: folder.url)
+
+        #expect(report.markers.map { $0.time.rounded() } == [4, 6])
+        // The one after the end could only be told from the others once the take had ended.
+        #expect(counts.withLock { $0 } == [1, 2, 3])
+    }
+
+    @Test("markers outlive a screen recording that fails")
+    func markersWithoutScreen() async throws {
+        var take = SyntheticTake()
+        take.duration = 20
+        take.screenFailure = 10
+        take.markers = [5, 15]
+        let (report, _, _) = try await record(take)
+
+        #expect(report.screenProblem != nil)
+        #expect(report.markers.map { $0.time.rounded() } == [5, 15])
     }
 
     @Test("a stop before the first frame ends the take without a movie, and never says that it started")
@@ -197,7 +249,9 @@ struct TakeSyncTests {
         var take = SyntheticTake()
         take.duration = 0
         let hasStarted = Mutex(false)
-        take.didStart = { _ in hasStarted.withLock { $0 = true } }
+        take.onEvent = { event in
+            if case .started = event { hasStarted.withLock { $0 = true } }
+        }
         let folder = try TemporaryFolder()
         let report = try await take.record(into: folder.url)
 

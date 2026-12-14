@@ -11,6 +11,12 @@ All notable changes to this project are recorded here. The format follows
   stops and saves it, without bringing Notch Prompter forward, and a take
   stopped this way does not open Finder. Change it, turn it off, or restore
   it in Prompter Settings. It needs no new permission.
+- Mark a moment in a take with ⌃⌥⌘M from any app. The prompter shows how many
+  markers the take has. They go in `take.json` as seconds into the take, from
+  the moment of the key press. A take of the camera alone gets a
+  `<name>.take.json` beside its movie, only when it has markers. `take.json`
+  stays at version 1: `markers` is a new field, and `display` is missing only
+  in the new file.
 - Control the scroll from any app: ⌃⌥⌘Space pauses and resumes it, and ⌃⌥⌘→
   goes to the next paragraph, during a rehearsal or a recording. At other
   times the app leaves these combinations to other apps.

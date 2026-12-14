@@ -103,9 +103,10 @@ struct GlobalShortcutSettingsTests {
         #expect(GlobalCommand.allCases.allSatisfy { settings[$0].isOn && !$0.summary.isEmpty })
     }
 
-    @Test("the defaults are ⌃⌥⌘ with R, Space, →, and T", arguments: [
+    @Test("the defaults are ⌃⌥⌘ with R, Space, →, M, and T", arguments: [
         (GlobalCommand.record, 15, "⌃⌥⌘R"), (.toggleScroll, 49, "⌃⌥⌘Space"),
-        (.nextParagraph, 124, "⌃⌥⌘→"), (.togglePrompter, 17, "⌃⌥⌘T")
+        (.nextParagraph, 124, "⌃⌥⌘→"), (.marker, 46, "⌃⌥⌘M"),
+        (.togglePrompter, 17, "⌃⌥⌘T")
     ] as [(GlobalCommand, UInt16, String)])
     func defaultKeys(command: GlobalCommand, keyCode: UInt16, label: String) {
         #expect(command.defaultShortcut.keyCode == keyCode)

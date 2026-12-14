@@ -21,7 +21,8 @@ enum RecordingFolder {
     }
 }
 
-/// One take on disk: a movie, or a folder with the camera's movie, the screen's, and `take.json`.
+/// One take on disk: a movie, with a manifest beside it if it has markers, or
+/// a folder with the camera's movie, the screen's, and `take.json`.
 struct RecordedTake: Equatable, Sendable {
 
     let files: TakeFiles
@@ -42,13 +43,34 @@ struct RecordedTake: Equatable, Sendable {
         files.isFolder ? url.appending(path: TakeFiles.screen) : nil
     }
 
-    func write(_ manifest: TakeManifest) throws {
-        try manifest.encoded().write(to: url.appending(path: TakeFiles.manifest), options: .atomic)
+    private var manifest: URL {
+        RecordingFolder.url.appending(path: files.manifestPath, directoryHint: .notDirectory)
     }
 
-    /// Removes the folder of a take that recorded nothing. A folder with a movie in it stays.
+    var manifestName: String { manifest.lastPathComponent }
+
+    /// What to select in Finder.
+    var finderItems: [URL] {
+        let hasSidecar = !files.isFolder && FileManager.default.fileExists(atPath: manifest.path)
+        return hasSidecar ? [url, manifest] : [url]
+    }
+
+    /// Brings the take's manifest up to date, or removes one that the take does not keep.
+    func write(_ manifest: TakeManifest) throws {
+        if files.keeps(manifest) {
+            try manifest.encoded().write(to: self.manifest, options: .atomic)
+        } else if FileManager.default.fileExists(atPath: self.manifest.path) {
+            try FileManager.default.removeItem(at: self.manifest)
+        }
+    }
+
+    /// Removes what a take that recorded nothing left: its folder, or the
+    /// manifest beside a movie that is not there. A folder with a movie in it stays.
     func discardIfEmpty() {
         let fileManager = FileManager.default
+        if !files.isFolder, !fileManager.fileExists(atPath: camera.path) {
+            try? fileManager.removeItem(at: manifest)
+        }
         guard files.isFolder, let names = try? fileManager.contentsOfDirectory(atPath: url.path),
               Set(names).isSubset(of: [TakeFiles.manifest]) else { return }
         try? fileManager.removeItem(at: url)

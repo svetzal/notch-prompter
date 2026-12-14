@@ -29,6 +29,9 @@ final class CaptureModel {
     /// Called when the camera's first picture is in the take's movie, with the time of that moment.
     @ObservationIgnored var onRecordingStarted: (@MainActor (Date) -> Void)?
 
+    /// Called when the take has a new marker, with how many it has now.
+    @ObservationIgnored var onMarkerAdded: (@MainActor (Int) -> Void)?
+
     /// Called when a take is over, whether it worked or not: its movie file
     /// has closed, and any work in ``finishTake`` is done.
     @ObservationIgnored var onRecordingEnded: (@MainActor () -> Void)?
@@ -101,8 +104,7 @@ final class CaptureModel {
     private struct CurrentTake {
         let take: RecordedTake
         let format: VideoFormat
-        /// For a take with a screen.
-        let manifest: TakeManifest?
+        var manifest: TakeManifest
     }
 
     private enum Keys {
@@ -124,7 +126,8 @@ final class CaptureModel {
         eventListener = Task { [weak self, events = gateway.recordingEvents] in
             for await event in events {
                 switch event {
-                case .started(let start): self?.onRecordingStarted?(start)
+                case .started(let start): self?.recordingStarted(at: start)
+                case .markersChanged(let markers): self?.markersChanged(markers)
                 case .screenStopped(let reason): self?.screenStopped(reason)
                 case .ended(let report): await self?.recordingFinished(report)
                 }
@@ -269,6 +272,25 @@ final class CaptureModel {
 
     // MARK: - Recording
 
+    private func recordingStarted(at start: Date) {
+        currentTake?.manifest.startedAt = start
+        onRecordingStarted?(start)
+    }
+
+    /// Writes the markers at once, so that a crash does not lose them.
+    private func markersChanged(_ markers: [TakeManifest.Marker]) {
+        guard var current = currentTake else { return }
+        current.manifest.markers = markers
+        currentTake = current
+        onMarkerAdded?(markers.count)
+        do {
+            try current.take.write(current.manifest)
+        } catch {
+            // The end of the take writes them again, and says so if that fails too.
+            Logger.recording.error("Could not write a marker yet: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     private func screenStopped(_ reason: String) {
         errorMessage = "The screen is no longer being recorded: \(reason). The camera is still recording."
         stopScreen()
@@ -307,7 +329,7 @@ final class CaptureModel {
             await finishTake?(current.take)
             lastTake = current.take
             if revealsTake {
-                NSWorkspace.shared.activateFileViewerSelecting([current.take.url])
+                NSWorkspace.shared.activateFileViewerSelecting(current.take.finderItems)
             }
         } else {
             current.take.discardIfEmpty()
@@ -316,16 +338,18 @@ final class CaptureModel {
     }
 
     private func finishManifest(of current: CurrentTake, with report: TakeRecording.Report) {
-        guard var manifest = current.manifest, report.camera != nil || report.screen != nil else { return }
+        guard report.camera != nil || report.screen != nil else { return }
+        var manifest = current.manifest
         manifest.startedAt = report.startedAt
         manifest.duration = report.camera == nil ? nil : report.duration
         manifest.camera = report.camera
         manifest.screen = report.screen
         manifest.screenProblem = report.screenProblem
+        manifest.markers = report.markers.isEmpty ? nil : report.markers
         do {
             try current.take.write(manifest)
         } catch {
-            errorMessage = "The take was saved, but its take.json was not: \(error.localizedDescription)"
+            errorMessage = "The take was saved, but its \(current.take.manifestName) was not: \(error.localizedDescription)"
         }
     }
 
@@ -412,14 +436,12 @@ extension CaptureModel: TakeRecorder {
             movieName: RecordingNaming.fileName(scriptTitle: script?.title, date: .now, format: format),
             recordsScreen: display != nil
         )
-        let manifest = display.map {
-            TakeManifest(startedAt: .now, script: script, display: .init(name: $0.name, scale: $0.scale))
-        }
+        let manifest = TakeManifest(
+            startedAt: .now, script: script, display: display.map { .init(name: $0.name, scale: $0.scale) }
+        )
         currentTake = CurrentTake(take: take, format: format, manifest: manifest)
-        if let manifest {
-            // So that a take cut off by a crash still says what it is.
-            try take.write(manifest)
-        }
+        // So that a take cut off by a crash still says what it is.
+        try take.write(manifest)
         let (recording, crop) = try await gateway.startRecording(to: take.camera, screenURL: take.screen, format: format)
         CaptureLog.start(of: crop)
         CaptureLog.edgeLight(effectsGateway.snapshot.edgeLight)
@@ -437,6 +459,10 @@ extension CaptureModel: TakeRecorder {
             let reason = error.localizedDescription
             recording.queue.async { recording.screenStreamFailed(reason) }
         }
+    }
+
+    func addMarker(at moment: TimeInterval) {
+        gateway.addMarker(at: moment)
     }
 
     func stopRecording(revealsTake: Bool) {

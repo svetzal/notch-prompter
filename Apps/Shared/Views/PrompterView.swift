@@ -179,20 +179,38 @@ private struct PrompterStatusRow: View {
     let date: Date
 
     var body: some View {
-        HStack(spacing: 8) {
-            status
-            if !session.isScriptHidden {
-                Spacer(minLength: 0)
-                if case .live(.recording, _) = session.phase, !session.scroll.isPlaying {
-                    Text("Paused")
-                        .accessibilityLabel("Scroll paused")
-                }
-                Text("\(Int(settings.wordsPerMinute)) wpm")
-            }
+        // At the narrowest width there is not always room for everything.
+        // The recording badge is never cut short.
+        ViewThatFits(in: .horizontal) {
+            row(showsSpeed: true, namesMarker: true)
+            row(showsSpeed: false, namesMarker: true)
+            row(showsSpeed: false, namesMarker: false)
         }
         .font(.system(size: 11, weight: .medium).monospacedDigit())
         .foregroundStyle(.white.opacity(0.6))
         .lineLimit(1)
+    }
+
+    private func row(showsSpeed: Bool, namesMarker: Bool) -> some View {
+        HStack(spacing: 8) {
+            status
+            if let notice = session.markerNotice(at: date) {
+                MarkerLabel(notice: notice, isNamed: notice.isNew && namesMarker)
+                    .fixedSize()
+            }
+            if !session.isScriptHidden {
+                Spacer(minLength: 0)
+                if case .live(.recording, _) = session.phase, !session.scroll.isPlaying {
+                    Text("Paused")
+                        .fixedSize()
+                        .accessibilityLabel("Scroll paused")
+                }
+                if showsSpeed {
+                    Text("\(Int(settings.wordsPerMinute)) wpm")
+                        .fixedSize()
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -203,6 +221,7 @@ private struct PrompterStatusRow: View {
             EmptyView()
         case .recording(let elapsed):
             RecordingBadge(elapsed: elapsed)
+                .fixedSize()
                 .accessibilityElement()
                 .accessibilityLabel(status.label)
                 .accessibilityAddTraits(.updatesFrequently)
@@ -228,5 +247,23 @@ private struct RecordingBadge: View {
         .padding(.vertical, 2)
         // Dark enough for white text to stay readable on it.
         .background(Color(red: 0.76, green: 0.11, blue: 0.11), in: Capsule())
+    }
+}
+
+/// A flag and the number of markers. A new one is white for a moment, and
+/// named when there is room, so that a glance confirms it.
+private struct MarkerLabel: View {
+
+    let notice: MarkerNotice
+    let isNamed: Bool
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "flag.fill").font(.system(size: 9))
+            Text(isNamed ? "Marker \(notice.count)" : "\(notice.count)")
+        }
+        .foregroundStyle(.white.opacity(notice.isNew ? 1 : 0.6))
+        .accessibilityElement()
+        .accessibilityLabel("Markers: \(notice.count)")
     }
 }

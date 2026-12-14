@@ -37,14 +37,15 @@ final class AppModel {
         }
         prompter.recorder = capture
         capture.onRecordingStarted = { [weak prompter] in prompter?.recordingDidStart(at: $0) }
+        capture.onMarkerAdded = { [weak prompter] in prompter?.recordingDidAddMarker(count: $0) }
         capture.onRecordingEnded = { [weak prompter] in prompter?.recordingDidEnd() }
         capture.prompterWindowID = { [weak prompter] in prompter?.panelWindowID }
         capture.finishTake = { [weak self] take in await self?.cleanUpVoice(of: take) }
         prompter.isTypingShortcut = { [weak shortcuts] in shortcuts?.capturing != nil }
         prompter.onAvailableCommandsChange = { [weak shortcuts] in shortcuts?.available = $0 }
-        shortcuts.start(available: prompter.session.availableGlobalCommands) { [weak self] command in
+        shortcuts.start(available: prompter.session.availableGlobalCommands) { [weak self] command, press in
             guard let self else { return }
-            self.prompter.perform(command, canRecord: canRecord)
+            self.prompter.perform(command, pressedAt: press, canRecord: canRecord)
         }
         voice.recoverInterruptedCleanUps(in: RecordingFolder.url)
         Task { await capture.start() }

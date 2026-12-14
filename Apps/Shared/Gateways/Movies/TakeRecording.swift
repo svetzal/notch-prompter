@@ -30,6 +30,19 @@ final class TakeRecording: @unchecked Sendable {
         let clock: any CMSyncProtocol
     }
 
+    /// Something a take reports while it records, or at its end.
+    enum Event: Sendable {
+        /// The camera's first picture is in its movie. Gives the wall-clock
+        /// time of time zero. Comes at most once.
+        case started(Date)
+        /// A marker was added. Gives all of them.
+        case markersChanged([TakeManifest.Marker])
+        /// The screen's recording stopped. The camera's goes on.
+        case screenStopped(String)
+        /// The take is over and its files are closed. Comes once, and last.
+        case ended(Report)
+    }
+
     /// How a take ended.
     struct Report: Sendable {
         /// `nil` when the camera's movie is complete and playable.
@@ -42,6 +55,7 @@ final class TakeRecording: @unchecked Sendable {
         var camera: TakeManifest.Camera?
         var screen: TakeManifest.Screen?
         var screenProblem: String?
+        var markers: [TakeManifest.Marker] = []
     }
 
     /// How long to wait for a first camera frame, in seconds of sound.
@@ -50,19 +64,15 @@ final class TakeRecording: @unchecked Sendable {
     let queue: DispatchQueue
     private let setup: Setup
     private let now: @Sendable () -> Date
-    /// The camera's first picture is in its movie. Gives the wall-clock time
-    /// of time zero. Runs on `queue`, at most once.
-    private let didStart: @Sendable (Date) -> Void
-    /// The screen recording stopped while the take goes on. Runs on `queue`.
-    private let screenDidStop: @Sendable (String) -> Void
-    /// The take is over and its files are closed. Runs on `queue`, once.
-    private let didEnd: @Sendable (Report) -> Void
+    /// Runs on `queue`.
+    private let onEvent: @Sendable (Event) -> Void
 
     private var report = Report()
     private var hasEnded = false
     private var start: TakeStart
     private var earlySound: [CMSampleBuffer] = []
     private var timeline: MicrophoneTimeline?
+    private var markers = TakeMarkers()
     private var microphoneFormat: CMAudioFormatDescription?
     private var camera: MovieWriter?
     private var screen: ScreenMovie?
@@ -77,16 +87,12 @@ final class TakeRecording: @unchecked Sendable {
         setup: Setup,
         queue: DispatchQueue,
         now: @escaping @Sendable () -> Date = { .now },
-        didStart: @escaping @Sendable (Date) -> Void,
-        screenDidStop: @escaping @Sendable (String) -> Void,
-        didEnd: @escaping @Sendable (Report) -> Void
+        onEvent: @escaping @Sendable (Event) -> Void
     ) {
         self.setup = setup
         self.queue = queue
         self.now = now
-        self.didStart = didStart
-        self.screenDidStop = screenDidStop
-        self.didEnd = didEnd
+        self.onEvent = onEvent
         start = TakeStart(expectsMicrophone: setup.microphone != nil)
         microphoneFormat = setup.microphone?.format
     }
@@ -116,7 +122,7 @@ final class TakeRecording: @unchecked Sendable {
         if placed > CMTime(takeSeconds: lastFrameTime), let frame = try? sample.retimed(at: placed),
            camera?.appendVideo(frame) == true {
             if lastFrameTime < 0 {
-                didStart(report.startedAt)
+                onEvent(.started(report.startedAt))
             } else {
                 frameInterval = takeTime - lastFrameTime
             }
@@ -150,16 +156,23 @@ final class TakeRecording: @unchecked Sendable {
 
     /// A picture of the display, timed on `clock`.
     func add(screenPicture sample: CMSampleBuffer, on clock: any CMSyncProtocol) {
-        guard !hasEnded, let takeTime = takeTime(of: sample, on: clock) else { return }
+        guard !hasEnded, let takeTime = takeTime(of: sample.presentationTimeStamp, on: clock) else { return }
         screen?.add(picture: sample, takenAt: takeTime)
         stopScreenIfFailed()
     }
 
     /// The Mac's own sound, timed on `clock`.
     func add(systemAudio sample: CMSampleBuffer, on clock: any CMSyncProtocol) {
-        guard !hasEnded, let takeTime = takeTime(of: sample, on: clock) else { return }
+        guard !hasEnded, let takeTime = takeTime(of: sample.presentationTimeStamp, on: clock) else { return }
         screen?.add(systemAudio: sample, at: takeTime)
         stopScreenIfFailed()
+    }
+
+    /// The person marked a moment, timed on `clock`. The time is the moment
+    /// itself, so it does not matter how long this took to arrive.
+    func addMarker(at moment: CMTime, on clock: any CMSyncProtocol) {
+        guard !hasEnded, let takeTime = takeTime(of: moment, on: clock), markers.add(at: takeTime) else { return }
+        onEvent(.markersChanged(markers.all))
     }
 
     /// The display's stream could not start, or stopped.
@@ -226,8 +239,8 @@ final class TakeRecording: @unchecked Sendable {
 
     // MARK: - Writing
 
-    private func takeTime(of sample: CMSampleBuffer, on clock: any CMSyncProtocol) -> Double? {
-        timeline?.takeTime(at: clock.convertTime(sample.presentationTimeStamp, to: setup.clock).seconds)
+    private func takeTime(of moment: CMTime, on clock: any CMSyncProtocol) -> Double? {
+        timeline?.takeTime(at: clock.convertTime(moment, to: setup.clock).seconds)
     }
 
     private func write(microphone sample: CMSampleBuffer) {
@@ -299,7 +312,9 @@ final class TakeRecording: @unchecked Sendable {
         let duration = Double(endFrame) / timeline.sampleRate
         report.note = note
         report.duration = duration
+        report.markers = markers.within(duration: duration)
         report.camera = TakeManifest.Camera(
+            file: setup.cameraURL.lastPathComponent,
             pixelSize: cameraSize,
             audioTracks: setup.microphone == nil ? [] : [.microphone],
             droppedFrames: droppedFrames,
@@ -319,6 +334,7 @@ final class TakeRecording: @unchecked Sendable {
         guard !hasEnded else { return }
         hasEnded = true
         report.failure = failure
+        report.markers = markers.all
         if let timeline {
             closeScreen(at: Double(timeline.position) / timeline.sampleRate)
         }
@@ -327,7 +343,7 @@ final class TakeRecording: @unchecked Sendable {
 
     private func finishReport() {
         screenClosing.notify(queue: queue) { [self] in
-            didEnd(report)
+            onEvent(.ended(report))
         }
     }
 
@@ -339,7 +355,7 @@ final class TakeRecording: @unchecked Sendable {
 
     private func noteScreenProblem(_ problem: String) {
         report.screenProblem = problem
-        screenDidStop(problem)
+        onEvent(.screenStopped(problem))
     }
 
     /// Closes the screen's movie `seconds` into the take. What it holds up to then is kept.

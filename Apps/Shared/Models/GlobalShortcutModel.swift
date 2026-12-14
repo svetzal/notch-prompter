@@ -33,7 +33,7 @@ final class GlobalShortcutModel {
     @ObservationIgnored private let hotKeys = GlobalHotKeys()
     @ObservationIgnored private let keyMonitor = ShortcutKeyMonitor()
     @ObservationIgnored private var registrations: [GlobalCommand: GlobalHotKeys.Registration] = [:]
-    @ObservationIgnored private var onPress: (GlobalCommand) -> Void = { _ in }
+    @ObservationIgnored private var onPress: (GlobalCommand, TimeInterval) -> Void = { _, _ in }
 
     private static let key = "globalShortcuts"
     private static let log = Logger(subsystem: "com.mojility.notch-prompter", category: "shortcuts")
@@ -55,10 +55,11 @@ final class GlobalShortcutModel {
         }
     }
 
-    /// Starts to listen. `onPress` gets each press, whichever app is active.
+    /// Starts to listen. `onPress` gets each press, and its moment on the host
+    /// clock, whichever app is active.
     /// Tries every shortcut once, so that one which cannot work says so now
     /// and not in the middle of a take.
-    func start(available: Set<GlobalCommand>, onPress: @escaping (GlobalCommand) -> Void) {
+    func start(available: Set<GlobalCommand>, onPress: @escaping (GlobalCommand, TimeInterval) -> Void) {
         self.onPress = onPress
         GlobalCommand.allCases.forEach(tryOut)
         self.available = available
@@ -173,7 +174,7 @@ final class GlobalShortcutModel {
         for command in wanted where registrations[command] == nil {
             do {
                 registrations[command] = try hotKeys.register(settings[command].shortcut) { [weak self] in
-                    self?.onPress(command)
+                    self?.onPress(command, $0)
                 }
                 failures[command] = nil
             } catch {
@@ -195,7 +196,7 @@ final class GlobalShortcutModel {
     }
 
     private func tryOut(_ shortcut: GlobalShortcut) throws {
-        hotKeys.unregister(try hotKeys.register(shortcut) {})
+        hotKeys.unregister(try hotKeys.register(shortcut) { _ in })
     }
 
     private func failed(_ command: GlobalCommand, _ error: any Error) {

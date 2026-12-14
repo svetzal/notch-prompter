@@ -13,6 +13,8 @@ protocol TakeRecorder: AnyObject {
     func startRecording(script: TakeManifest.Script?)
     /// `revealsTake` is whether the saved take is shown in Finder.
     func stopRecording(revealsTake: Bool)
+    /// Marks a moment in the take. `moment` is in seconds on the host clock.
+    func addMarker(at moment: TimeInterval)
 }
 
 /// Runs the prompter: the panel, the keys, the countdown, and the take state.
@@ -164,8 +166,9 @@ final class PrompterController {
 
     /// A shortcut was pressed, whichever app is active. Nothing here may
     /// activate this app: the person is working in another one.
-    func perform(_ command: GlobalCommand, canRecord: Bool) {
-        perform(session.perform(command, canRecord: canRecord, at: .now))
+    /// `press` is when the key went down, in seconds on the host clock.
+    func perform(_ command: GlobalCommand, pressedAt press: TimeInterval, canRecord: Bool) {
+        perform(session.perform(command, canRecord: canRecord, at: .now), pressedAt: press)
     }
 
     /// The saved take's voice clean-up has started.
@@ -176,6 +179,11 @@ final class PrompterController {
     /// The recorder reports that the camera's first picture is written.
     func recordingDidStart(at start: Date) {
         session.recordingDidStart(at: start)
+    }
+
+    /// The recorder reports that it took a marker, and how many the take has now.
+    func recordingDidAddMarker(count: Int) {
+        session.recordingDidAddMarker(count: count, at: .now)
     }
 
     /// The recorder reports that the take is over, for any reason.
@@ -205,7 +213,9 @@ final class PrompterController {
 
     // MARK: - Carrying out commands
 
-    private func perform(_ commands: [TakeSession.Command]) {
+    private func perform(
+        _ commands: [TakeSession.Command], pressedAt press: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) {
         for command in commands {
             switch command {
             case .showPrompter: showPanel()
@@ -214,6 +224,7 @@ final class PrompterController {
             case .scheduleCountdownEnd(let endsAt): scheduleCountdownEnd(endsAt)
             case .startRecording: recorder?.startRecording(script: script)
             case .stopRecording(let revealsTake): recorder?.stopRecording(revealsTake: revealsTake)
+            case .addMarker: recorder?.addMarker(at: press)
             case .signalCannotRecord: NSSound.beep()
             }
         }

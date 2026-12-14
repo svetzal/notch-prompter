@@ -37,8 +37,12 @@ struct SyntheticTake: Sendable {
     var format = VideoFormat.horizontal
     /// Run on the take's queue when the feed has reached `time`.
     var interruption: (time: Double, action: @Sendable () -> Void)?
-    /// Run when the take says the camera's first picture is written, with time zero's wall-clock time.
-    var didStart: @Sendable (Date) -> Void = { _ in }
+    /// When the person marks a moment.
+    var markers: [Double] = []
+    /// How long a marker takes to reach the take.
+    var markerDelay = 0.0
+    /// Run for everything the take reports.
+    var onEvent: @Sendable (TakeRecording.Event) -> Void = { _ in }
 
     static let epoch = 5_000.0
     static let frameRate = 30.0
@@ -79,9 +83,10 @@ struct SyntheticTake: Sendable {
             setup: setup,
             queue: DispatchQueue(label: "synthetic-take"),
             now: { Date(timeIntervalSince1970: 0) },
-            didStart: didStart,
-            screenDidStop: { _ in },
-            didEnd: { continuation.yield($0) }
+            onEvent: { [onEvent] event in
+                onEvent(event)
+                if case .ended(let report) = event { continuation.yield(report) }
+            }
         )
         let feed = try Feed(take: self, host: host, microphoneFormat: microphoneFormat)
         try await feed.run(into: recording)
@@ -102,6 +107,7 @@ struct SyntheticTake: Sendable {
         private var microphoneBuffer = 0
         private var systemBuffer = 0
         private var screenChanges: [(time: Double, isLight: Bool)]
+        private var markers: [Double]
 
         init(take: SyntheticTake, host: CMClock, microphoneFormat: CMAudioFormatDescription) throws {
             self.take = take
@@ -111,6 +117,7 @@ struct SyntheticTake: Sendable {
             camera = (try pixels(luma: 16, size: take.cameraSize), try pixels(luma: 235, size: take.cameraSize))
             let display = PixelSize(width: 640, height: 400)
             screen = (try pixels(luma: 16, size: display), try pixels(luma: 235, size: display))
+            markers = take.markers.sorted()
             screenChanges = [(take.screenStart, false)] + take.events.flatMap {
                 [($0, true), ($0 + flashLength, false)]
             }
@@ -131,6 +138,7 @@ struct SyntheticTake: Sendable {
                     feedSound(until: time, into: recording)
                     feedScreen(until: time, into: recording)
                     feedCamera(at: time, into: recording)
+                    feedMarkers(until: time, into: recording)
                     if let due = interruption, time >= due.time {
                         due.action()
                         interruption = nil
@@ -157,6 +165,13 @@ struct SyntheticTake: Sendable {
             frame += 1
             if let sample = picture(isFlashing(at: time) ? camera.light : camera.dark, at: sessionTime(time)) {
                 recording.add(cameraFrame: sample)
+            }
+        }
+
+        private func feedMarkers(until time: Double, into recording: TakeRecording) {
+            while let marker = markers.first, marker + take.markerDelay <= time {
+                markers.removeFirst()
+                recording.addMarker(at: hostTime(marker), on: host)
             }
         }
 

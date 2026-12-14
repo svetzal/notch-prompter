@@ -32,7 +32,7 @@ final class GlobalHotKeys {
 
     private struct HotKey {
         let reference: EventHotKeyRef
-        let onPress: () -> Void
+        let onPress: (TimeInterval) -> Void
         var key = HeldKey()
     }
 
@@ -43,8 +43,9 @@ final class GlobalHotKeys {
     private var lastID: UInt32 = 0
     private var eventHandler: EventHandlerRef?
 
-    /// Runs `onPress` at each press of `shortcut`, once however long it is held.
-    func register(_ shortcut: GlobalShortcut, onPress: @escaping () -> Void) throws -> Registration {
+    /// Runs `onPress` at each press of `shortcut`, once however long it is
+    /// held. It gets the moment of the press, in seconds on the host clock.
+    func register(_ shortcut: GlobalShortcut, onPress: @escaping (TimeInterval) -> Void) throws -> Registration {
         guard !shortcut.isUsed(by: Self.systemShortcuts()) else { throw RegistrationError.usedByMacOS }
         try installEventHandler()
         lastID += 1
@@ -82,10 +83,10 @@ final class GlobalHotKeys {
                 nil, MemoryLayout<EventHotKeyID>.size, nil, &id
             )
             guard status == noErr, id.signature == GlobalHotKeys.signature else { return OSStatus(eventNotHandledErr) }
-            let isPress = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            let press = GetEventKind(event) == UInt32(kEventHotKeyPressed) ? GetEventTime(event) : nil
             let (gateway, number) = (Unmanaged<GlobalHotKeys>.fromOpaque(context).takeUnretainedValue(), id.id)
             // Carbon delivers its events on the main thread.
-            MainActor.assumeIsolated { gateway.hotKey(number, isPress: isPress) }
+            MainActor.assumeIsolated { gateway.hotKey(number, pressedAt: press) }
             return noErr
         }, events.count, events, this.toOpaque(), &eventHandler)
         if status != noErr {
@@ -94,11 +95,14 @@ final class GlobalHotKeys {
         }
     }
 
-    private func hotKey(_ id: UInt32, isPress: Bool) {
-        if !isPress {
+    /// `press` is `nil` when the key was let go.
+    private func hotKey(_ id: UInt32, pressedAt press: TimeInterval?) {
+        guard let press else {
             hotKeys[id]?.key.release()
-        } else if hotKeys[id]?.key.press() == true {
-            hotKeys[id]?.onPress()
+            return
+        }
+        if hotKeys[id]?.key.press() == true {
+            hotKeys[id]?.onPress(press)
         }
     }
 

@@ -52,6 +52,8 @@ public struct TakeSession: Equatable, Sendable {
         case startRecording
         /// `revealsTake` is whether the saved take is shown in Finder, which brings Finder forward.
         case stopRecording(revealsTake: Bool)
+        /// Mark the moment of the key press in the take.
+        case addMarker
         /// Say, without a window, that a take cannot start now.
         case signalCannotRecord
     }
@@ -63,6 +65,8 @@ public struct TakeSession: Equatable, Sendable {
     public private(set) var isScriptHidden = false
     /// Hiding the script is what stopped the scroll, so showing it starts the scroll again.
     private var scrollsWhenShown = false
+    private var markerCount = 0
+    private var lastMarkerAt = Date.distantPast
     /// Seconds of countdown before each run.
     public var countdown: TimeInterval
 
@@ -191,7 +195,20 @@ public struct TakeSession: Equatable, Sendable {
     public mutating func recordingDidStart(at start: Date) {
         if case .live(.recording, nil) = phase {
             phase = .live(.recording, recordingSince: start)
+            markerCount = 0
         }
+    }
+
+    /// The take has taken a marker, and has `count` of them now.
+    public mutating func recordingDidAddMarker(count: Int, at now: Date) {
+        markerCount = count
+        lastMarkerAt = now
+    }
+
+    /// What to say about the markers of the take that is recording. `nil` without any.
+    public func markerNotice(at now: Date) -> MarkerNotice? {
+        guard case .live(.recording, _?) = phase, markerCount > 0 else { return nil }
+        return MarkerNotice(count: markerCount, isNew: now.timeIntervalSince(lastMarkerAt) < MarkerNotice.newFor)
     }
 
     /// The shortcuts from any app that can do something now.
@@ -201,7 +218,8 @@ public struct TakeSession: Equatable, Sendable {
     public var availableGlobalCommands: Set<GlobalCommand> {
         switch phase {
         case .hidden, .ready, .countingDown, .finishing, .cleaningUpVoice: [.record, .togglePrompter]
-        case .live: [.record, .togglePrompter, .toggleScroll, .nextParagraph]
+        case .live(_, nil): [.record, .togglePrompter, .toggleScroll, .nextParagraph]
+        case .live: [.record, .togglePrompter, .toggleScroll, .nextParagraph, .marker]
         }
     }
 
@@ -221,6 +239,8 @@ public struct TakeSession: Equatable, Sendable {
         case .nextParagraph:
             jumpToNextParagraph(at: now)
             return []
+        case .marker:
+            return [.addMarker]
         }
     }
 

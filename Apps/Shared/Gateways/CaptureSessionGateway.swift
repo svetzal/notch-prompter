@@ -35,16 +35,6 @@ struct CameraFormatSwitch: Sendable {
     let isRequestedFormat: Bool
 }
 
-/// Something a take reports while it records, or at its end.
-enum RecordingEvent: Sendable {
-    /// The camera's first picture is written. Gives the time of the take's time zero.
-    case started(Date)
-    /// The screen's recording stopped. The camera's goes on.
-    case screenStopped(String)
-    /// The take is over and its files are closed.
-    case ended(TakeRecording.Report)
-}
-
 /// Owns the `AVCaptureSession`.
 ///
 /// `AVCaptureSession` is not `Sendable`, and starting it blocks. Every call
@@ -56,10 +46,10 @@ final class CaptureSessionGateway: NSObject, @unchecked Sendable {
 
     let session = AVCaptureSession()
     /// One `ended` for every recording that started, successful or not.
-    let recordingEvents: AsyncStream<RecordingEvent>
+    let recordingEvents: AsyncStream<TakeRecording.Event>
 
     private let queue = DispatchQueue(label: "com.mojility.notch-prompter.capture")
-    private let eventContinuation: AsyncStream<RecordingEvent>.Continuation
+    private let eventContinuation: AsyncStream<TakeRecording.Event>.Continuation
     private let outputs = SampleOutputs()
     private var videoInput: AVCaptureDeviceInput?
     private var audioInput: AVCaptureDeviceInput?
@@ -142,13 +132,16 @@ final class CaptureSessionGateway: NSObject, @unchecked Sendable {
                     clock: session.synchronizationClock ?? CMClockGetHostTimeClock()
                 ),
                 queue: outputs.queue,
-                didStart: { [eventContinuation] in eventContinuation.yield(.started($0)) },
-                screenDidStop: { [eventContinuation] in eventContinuation.yield(.screenStopped($0)) },
-                didEnd: { [eventContinuation] in eventContinuation.yield(.ended($0)) }
+                onEvent: { [eventContinuation] in eventContinuation.yield($0) }
             )
             outputs.begin(recording)
             return (recording, VideoCrop(source: device.activeFormat.pixelSize, format: format))
         }
+    }
+
+    /// Marks a moment in the recording, if there is one. `moment` is in seconds on the host clock.
+    func addMarker(at moment: TimeInterval) {
+        outputs.addMarker(at: CMTime(seconds: moment, preferredTimescale: 1_000_000_000))
     }
 
     /// Stops the recording, if one was started. Safe to call more than once.

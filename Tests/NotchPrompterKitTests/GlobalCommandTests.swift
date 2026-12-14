@@ -232,6 +232,44 @@ struct GlobalCommandPhaseTests {
         #expect(session.availableGlobalCommands == always)
     }
 
+    @Test("a marker can be dropped only from the first picture until Stop, and never in a rehearsal")
+    func markerPhases() {
+        var session = makeSession(countdown: 0)
+        _ = session.begin(.rehearsal, at: at(0))
+        #expect(session.perform(.marker, canRecord: true, at: at(1)) == [])
+        _ = session.stop(at: at(1))
+
+        _ = session.begin(.recording, at: at(2))
+        #expect(!session.availableGlobalCommands.contains(.marker))
+        #expect(session.perform(.marker, canRecord: true, at: at(2)) == [])
+        session.recordingDidStart(at: at(2))
+        #expect(session.availableGlobalCommands == Set(GlobalCommand.allCases))
+        #expect(session.perform(.marker, canRecord: false, at: at(3)) == [.addMarker])
+        _ = session.togglePrompter(at: at(3))
+        #expect(session.perform(.marker, canRecord: false, at: at(3)) == [.addMarker])
+        _ = session.stop(at: at(4))
+        #expect(!session.availableGlobalCommands.contains(.marker))
+    }
+
+    @Test("a marker is confirmed once the take has it: named at first, then only counted, and gone with the take")
+    func markerNotice() {
+        var session = makeSession(countdown: 0)
+        _ = session.begin(.recording, at: at(0))
+        session.recordingDidStart(at: at(0))
+        _ = session.perform(.marker, canRecord: false, at: at(1))
+        #expect(session.markerNotice(at: at(1)) == nil)
+        session.recordingDidAddMarker(count: 1, at: at(1))
+        #expect(session.markerNotice(at: at(1.5)) == MarkerNotice(count: 1, isNew: true))
+        #expect(session.markerNotice(at: at(9)) == MarkerNotice(count: 1, isNew: false))
+        _ = session.stop(at: at(10))
+        #expect(session.markerNotice(at: at(10)) == nil)
+        _ = session.recordingDidEnd(at: at(11))
+
+        _ = session.begin(.recording, at: at(12))
+        session.recordingDidStart(at: at(12))
+        #expect(session.markerNotice(at: at(12)) == nil)
+    }
+
     @Test("pausing the scroll leaves the take recording, and never starts a rehearsal")
     func toggleScroll() {
         var session = makeSession()

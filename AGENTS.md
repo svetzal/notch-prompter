@@ -142,8 +142,13 @@ path, for takes with and without the screen. The Kit decides every time:
   enough for ScreenCaptureKit.
 - Never drop sound because a writer is not ready. Queue it. Pictures may be
   dropped, and every drop is counted in the log and in `take.json`.
+- A marker's time is the moment of the key press, from the hot key event,
+  which is on the host clock. `TakeRecording.addMarker` converts it as it
+  converts samples. Never use the time at which a queue handles it.
+- Nothing may make a sound during a recording: the microphone is on.
 - `take.json` is a contract with other tools. Add fields; do not rename or
-  remove them.
+  remove them. A take of the camera alone has one, `<name>.take.json`, only
+  when it has markers (`TakeFiles.keeps`).
 - After a change here, run the long check as well as the gates:
   `NOTCH_PROMPTER_LONG_TAKE=1 swift test --filter longTake`.
 
@@ -248,8 +253,10 @@ swift test && swiftlint lint --strict && xcodegen generate && \
 ```
 
 The gates cannot check the parts that need a camera, a microphone, a
-notched screen, or a person at the keyboard: the panel flush with the top edge around the real notch,
-effects state, an actual recording, the display's stream and its permission,
-the prompter's absence from `screen.mov`, the shortcuts from
-any app, and the shape of a vertical take.
-After changing those paths, run the app and check them by hand.
+notched screen, or a person at the keyboard: the panel flush with the top
+edge around the real notch, effects state, an actual recording, the
+display's stream and its permission, the prompter's absence from
+`screen.mov` (also after it is hidden and shown during a take), the
+shortcuts from any app, a marker against a real key press, and the shape of
+a vertical take. After changing those paths, run the app and check them by
+hand.

@@ -175,3 +175,26 @@ struct TakeTimelineTests {
         #expect(TakeTimeline.endFrame(microphoneFrames: 0, pictureEnds: [0.00001], sampleRate: 48_000) == 1)
     }
 }
+
+@Suite("Take markers")
+struct TakeMarkersTests {
+
+    @Test("keeps moments from time zero on, in time order")
+    func adding() {
+        var markers = TakeMarkers()
+        #expect(markers.add(at: 5) == true)
+        #expect(markers.add(at: 0) == true)
+        #expect(markers.add(at: 2.5) == true)
+        #expect(markers.add(at: -0.001) == false)
+        #expect(markers.add(at: .nan) == false)
+        #expect(markers.all.map(\.time) == [0, 2.5, 5])
+    }
+
+    @Test("a moment after the end of the files is not in the take")
+    func end() {
+        var markers = TakeMarkers()
+        _ = markers.add(at: 4)
+        _ = markers.add(at: 4.001)
+        #expect(markers.within(duration: 4).map(\.time) == [4])
+    }
+}

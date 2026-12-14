@@ -10,6 +10,8 @@ public enum GlobalCommand: String, CaseIterable, Sendable {
     case toggleScroll
     /// Move the script to its next paragraph.
     case nextParagraph
+    /// Mark this moment in the take.
+    case marker
     /// Show or hide the script.
     case togglePrompter
 
@@ -18,6 +20,7 @@ public enum GlobalCommand: String, CaseIterable, Sendable {
         case .record: "Record or stop"
         case .toggleScroll: "Pause or resume the scroll"
         case .nextParagraph: "Next paragraph"
+        case .marker: "Drop a marker"
         case .togglePrompter: "Show or hide the prompter"
         }
     }
@@ -27,6 +30,7 @@ public enum GlobalCommand: String, CaseIterable, Sendable {
         case .record: GlobalShortcut(controlOptionCommand: 15) // R
         case .toggleScroll: GlobalShortcut(controlOptionCommand: 49) // Space
         case .nextParagraph: GlobalShortcut(controlOptionCommand: 124) // →
+        case .marker: GlobalShortcut(controlOptionCommand: 46) // M
         case .togglePrompter: GlobalShortcut(controlOptionCommand: 17) // T
         }
     }

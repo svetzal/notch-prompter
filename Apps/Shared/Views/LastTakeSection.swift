@@ -15,7 +15,7 @@ struct LastTakeSection: View {
             if let lastTake = capture.lastTake {
                 LabeledContent("Last take") {
                     Button(lastTake.name) {
-                        NSWorkspace.shared.activateFileViewerSelecting([lastTake.url])
+                        NSWorkspace.shared.activateFileViewerSelecting(lastTake.finderItems)
                     }
                     .buttonStyle(.link)
                     .lineLimit(1)

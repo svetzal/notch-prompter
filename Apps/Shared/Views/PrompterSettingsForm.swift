@@ -9,7 +9,17 @@ struct PrompterSettingsForm: View {
     @Bindable var prompter: PrompterController
     let shortcuts: GlobalShortcutModel
 
+    /// Two columns, because one would be taller than a MacBook's display.
     var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            settingsForm.frame(width: 380)
+            keysReference.frame(width: 300)
+        }
+        .formStyle(.grouped)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var settingsForm: some View {
         Form {
             Section("Prompter") {
                 LabeledContent("Text size") {
@@ -45,6 +55,11 @@ struct PrompterSettingsForm: View {
                 }
             }
             GlobalShortcutSection(shortcuts: shortcuts)
+        }
+    }
+
+    private var keysReference: some View {
+        Form {
             Section("Keys while the prompter shows") {
                 ForEach(PrompterKeyCommand.allCases, id: \.self) { command in
                     LabeledContent(command.summary) {
@@ -54,9 +69,6 @@ struct PrompterSettingsForm: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 380)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var displaySelection: Binding<CGDirectDisplayID?> {

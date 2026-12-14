@@ -111,6 +111,7 @@ the active app keeps the focus.
 | | Rehearsing, saving, or cleaning up the voice | Nothing |
 | ⌃⌥⌘Space | Rehearsing or recording | Pause or resume the scroll. The recording goes on. |
 | ⌃⌥⌘→ | Rehearsing or recording | Go to the next paragraph |
+| ⌃⌥⌘M | Recording | Drop a marker at this moment in the take (see Markers) |
 | ⌃⌥⌘T | Always | Show or hide the prompter, the same as the Prompter toggle |
 
 A take that you stop in a different way, or that ends by itself, still shows
@@ -207,6 +208,9 @@ display, so it never covers the script or the notch:
 | Waiting for the camera's first picture | "Starting…", in grey |
 | Recording | A red badge with a dot, REC, and the recording time |
 | Saving, or cleaning up the voice | "Saving…" or "Cleaning up voice…", in grey |
+
+During a recording, a flag and the number of markers show beside the badge.
+A new marker shows as "Marker 3" in white for two seconds.
 
 The red badge shows only after the camera's first picture is in the movie.
 The time is the movie's time. The right side of the row shows the speed, and
@@ -343,6 +347,23 @@ the take stops, the app saves what it has, and a message says why. The app
 writes each movie in fragments of 10 seconds. If the app crashes, the movie
 opens and plays up to the last fragment.
 
+### Markers
+
+Press ⌃⌥⌘M during a recording to mark a moment, for example a mistake that you
+want to find again. The prompter shows a flag with the number of markers. It
+makes no sound, because the microphone is on.
+
+The app saves each marker as seconds into the take, at the moment that you
+pressed the key. All files of a take start at the same moment, so the time is
+the same in each of them.
+
+| The take | Where the markers are |
+| --- | --- |
+| With the screen | In `take.json`, in the take's folder |
+| The camera alone | In `<name>.take.json`, beside the movie. Without markers there is no such file. |
+
+The app writes the file again at each marker, so a crash does not lose them.
+
 ## Screen recording
 
 The app can record one display with each take. The screen goes in its own
@@ -391,16 +412,20 @@ in `screen.mov` stays as recorded.
 
 ### take.json
 
+A take of the camera alone that has markers has the same file, with the name
+`<name>.take.json`, beside its movie.
+
 | Field | Meaning |
 | --- | --- |
 | `version` | 1. It increases when a reader must treat the file differently. New fields do not change it. |
 | `startedAt` | The wall-clock time of time zero, in UTC |
 | `duration` | Seconds. It is missing if the app stopped during the take. |
 | `script` | The script's title and file name |
-| `display` | The display's name, and its scale in pixels per point |
+| `display` | The display's name, and its scale in pixels per point. It is missing for a take of the camera alone. |
 | `camera` | File name, pixel size, audio tracks in order, dropped frames, and microphone gaps |
 | `screen` | File name, pixel size, audio tracks in order, duration, dropped frames, late frames, `firstPictureAt`, and system audio gaps |
 | `screenProblem` | Why the screen recording stopped early or gave no file |
+| `markers` | The marked moments, in order. Each has a `time`, in seconds into the take. It is missing when there are none. |
 
 A gap is sound that did not arrive. The app puts silence in its place, so
 the sound after it stays in sync. The `recording` log has the same counts.
