@@ -54,12 +54,27 @@ enum TakeVoiceCleanUp {
         }
     }
 
-    /// Carries out the Kit's sweep of `folder` after an interrupted clean-up,
-    /// and says what it did, or could not do, one line per step.
+    /// Carries out the Kit's sweep of the recordings folder, and of each
+    /// take's folder in it, after an interrupted clean-up. Says what it did,
+    /// or could not do, one line per step.
     static func recoverInterrupted(in folder: URL) -> [String] {
+        let contents = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.isDirectoryKey]
+        )) ?? []
+        let isFolder = { (url: URL) in (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+        let movies = Set(contents.filter { !isFolder($0) }.map(\.lastPathComponent))
+        var report = carryOut(VoiceCleanUpFiles.interruptedCleanUps(in: movies), in: folder)
+        for take in contents.filter(isFolder) {
+            let names = Set((try? FileManager.default.contentsOfDirectory(atPath: take.path)) ?? [])
+            report += carryOut(TakeFiles.interruptedCleanUps(inFolderHolding: names), in: take)
+                .map { "\(take.lastPathComponent): \($0)" }
+        }
+        return report
+    }
+
+    private static func carryOut(_ steps: [VoiceCleanUpFiles.SweepStep], in folder: URL) -> [String] {
         let fileManager = FileManager.default
-        guard let names = try? fileManager.contentsOfDirectory(atPath: folder.path) else { return [] }
-        return VoiceCleanUpFiles.interruptedCleanUps(in: Set(names)).map { step in
+        return steps.map { step in
             switch step {
             case .restoreOriginal(let original, let take):
                 do {
