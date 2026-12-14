@@ -40,6 +40,11 @@ and the effects facts.
   (`TakeSession.recordingDidStart`). Never show a take as recording because
   the app asked for it. Status goes in the panel's status row, never over
   the script.
+- Show and hide have one meaning, `TakeSession.togglePrompter`, for the menu,
+  the toolbar, and the shortcut. Hiding never stops a countdown or a take.
+  From the countdown to the end of a take the panel only changes its frame:
+  never close it, order it out, or make a new one, because `screen.mov`
+  leaves it out by its window ID.
 - `NotchPrompter.xcodeproj` is **generated**. Never edit it. Change
   `project.yml` and run `xcodegen generate`. `Apps/macOS/Info.plist` is also
   rewritten from `project.yml`, so change plist keys there.
@@ -210,8 +215,8 @@ them.
   taps: they need a permission, and they would show the app every key.
 - The person is working in another app. Nothing that a shortcut starts may
   activate this app, take the focus, or open Finder.
-- Register with `kEventHotKeyExclusive`. macOS refuses nothing else. It also
-  accepts a combination that it uses itself, and then never delivers it, so
+- Register with `kEventHotKeyExclusive`, the only kind that macOS refuses.
+  macOS also accepts a combination that it uses itself, such as ⌘Space, so
   compare with `CopySymbolicHotKeys` first (both seen on macOS 27.2).
 
 ## Concurrency

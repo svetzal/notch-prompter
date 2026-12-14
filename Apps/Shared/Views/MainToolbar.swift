@@ -14,7 +14,7 @@ struct MainToolbar: CustomizableToolbarContent {
 
     var body: some CustomizableToolbarContent {
         ToolbarItem(id: "prompter", placement: .navigation) {
-            PrompterToggle(prompter: model.prompter)
+            PrompterToggle(prompter: model.prompter, shortcuts: model.shortcuts)
         }
         ToolbarItem(id: "rehearse", placement: .navigation) {
             RehearseButton(prompter: model.prompter)
@@ -55,19 +55,22 @@ struct MainToolbar: CustomizableToolbarContent {
 private struct PrompterToggle: View {
 
     let prompter: PrompterController
+    let shortcuts: GlobalShortcutModel
 
     var body: some View {
         Toggle(isOn: isShown) {
             Label("Prompter", systemImage: "rectangle.topthird.inset.filled")
         }
-        .disabled(!prompter.session.canBegin)
-        .help("\(prompter.isPrompterVisible ? "Hide" : "Show") the prompter (\(Shortcuts.togglePrompter.label))")
+        .help(
+            "\(prompter.session.isScriptShown ? "Hide" : "Show") the prompter (\(Shortcuts.togglePrompter.label)"
+                + "\(shortcuts.hint(for: .togglePrompter)))"
+        )
     }
 
     private var isShown: Binding<Bool> {
         Binding(
-            get: { prompter.isPrompterVisible },
-            set: { if $0 != prompter.isPrompterVisible { prompter.togglePrompter() } }
+            get: { prompter.session.isScriptShown },
+            set: { if $0 != prompter.session.isScriptShown { prompter.togglePrompter() } }
         )
     }
 }

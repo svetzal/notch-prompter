@@ -54,7 +54,8 @@ scheme.
 
 Rehearse (⇧⌘R, or Space while the prompter shows) runs the prompter without
 recording. The Prompter toggle (⇧⌘P) puts the panel up without starting it,
-so you can park it at a paragraph before a take.
+so you can park it at a paragraph before a take. You can also hide the
+prompter during a take (see Hide the prompter).
 
 ### The toolbar
 
@@ -108,6 +109,7 @@ the active app keeps the focus.
 | | Countdown to a recording | Cancel it. No file is made. |
 | | Recording | Stop and save. Finder does not open. |
 | | Rehearsing, saving, or cleaning up the voice | Nothing |
+| ⌃⌥⌘T | Always | Show or hide the prompter, the same as the Prompter toggle |
 
 A take that you stop in a different way, or that ends by itself, still shows
 in Finder. Last take always shows the newest take.
@@ -199,6 +201,19 @@ display, so it never covers the script or the notch:
 The red badge shows only after the camera's first picture is in the movie.
 The time is the movie's time. The right side of the row shows the speed, and
 "Paused" when the scroll is paused during a recording.
+
+### Hide the prompter
+
+The Prompter toggle, ⇧⌘P, and ⌃⌥⌘T show or hide the prompter at any time.
+They never stop a countdown, a rehearsal, or a recording.
+
+During a countdown or a run, the script goes away and only a small panel with
+the take's status stays, so you can still see that you are recording. The
+scroll stops while the script is hidden, and goes on from the same place when
+you show it. If you had paused the scroll, it stays paused. A prompter that
+is hidden when the take ends stays hidden. The next take shows it again.
+
+### Where the panel is
 
 The panel floats above the menu bar and its status items, on every Space and
 over full-screen apps. It never takes focus, and clicks pass through it.

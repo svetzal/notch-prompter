@@ -20,11 +20,10 @@ struct NotchPrompterApp: App {
                     .keyboardShortcut("s", modifiers: .command)
             }
             CommandMenu("Prompter") {
-                Button(model.prompter.isPrompterVisible ? "Hide Prompter" : "Show Prompter") {
+                Button(model.prompter.session.isScriptShown ? "Hide Prompter" : "Show Prompter") {
                     model.prompter.togglePrompter()
                 }
                 .keyboardShortcut(Shortcuts.togglePrompter)
-                .disabled(!(model.prompter.session.phase == .hidden || model.prompter.session.phase == .ready))
                 Button("Record Take") { model.prompter.record() }
                     .keyboardShortcut(Shortcuts.record)
                     .disabled(!model.canRecord)
@@ -33,7 +32,7 @@ struct NotchPrompterApp: App {
                     .disabled(!model.prompter.session.canBegin)
                 Button("Stop") { model.prompter.stop() }
                     .keyboardShortcut(Shortcuts.stop)
-                    .disabled(!model.prompter.isPrompterVisible)
+                    .disabled(!model.prompter.session.isPrompterVisible)
             }
         }
         Window("Voice Clean-up Chain", id: VoiceChainEditor.windowID) {

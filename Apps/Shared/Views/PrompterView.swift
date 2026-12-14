@@ -47,7 +47,9 @@ struct PrompterFace: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            if let remaining = session.countdownRemaining(at: date) {
+            if session.isScriptHidden {
+                EmptyView()
+            } else if let remaining = session.countdownRemaining(at: date) {
                 Text("\(remaining)")
                     .font(.system(size: settings.fontSize * 2, weight: .bold, design: .rounded))
                     .monospacedDigit()
@@ -64,7 +66,7 @@ struct PrompterFace: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottom) {
             PrompterStatusRow(session: session, settings: settings, date: date)
-                .frame(maxWidth: settings.textWidth)
+                .frame(maxWidth: session.isScriptHidden ? nil : settings.textWidth)
                 .frame(height: PrompterPlacement.statusRowHeight)
         }
         .background(Color.black)
@@ -163,7 +165,8 @@ private struct PrompterLineView: View {
     }
 }
 
-/// The row under the script: what the take is doing, and the speed.
+/// The row under the script: what the take is doing, and the speed. With
+/// the script hidden, what the take is doing is all that is left.
 ///
 /// Only a take that is really recording gets the red badge. Every other
 /// state is plain, dimmed text, so the difference shows in shape and words
@@ -178,12 +181,14 @@ private struct PrompterStatusRow: View {
     var body: some View {
         HStack(spacing: 8) {
             status
-            Spacer(minLength: 0)
-            if case .live(.recording, _) = session.phase, !session.scroll.isPlaying {
-                Text("Paused")
-                    .accessibilityLabel("Scroll paused")
+            if !session.isScriptHidden {
+                Spacer(minLength: 0)
+                if case .live(.recording, _) = session.phase, !session.scroll.isPlaying {
+                    Text("Paused")
+                        .accessibilityLabel("Scroll paused")
+                }
+                Text("\(Int(settings.wordsPerMinute)) wpm")
             }
-            Text("\(Int(settings.wordsPerMinute)) wpm")
         }
         .font(.system(size: 11, weight: .medium).monospacedDigit())
         .foregroundStyle(.white.opacity(0.6))

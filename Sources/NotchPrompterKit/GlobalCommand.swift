@@ -6,16 +6,20 @@ import Foundation
 public enum GlobalCommand: String, CaseIterable, Sendable {
     /// Start a recorded take, cancel its countdown, or stop it.
     case record
+    /// Show or hide the script.
+    case togglePrompter
 
     public var summary: String {
         switch self {
         case .record: "Record or stop"
+        case .togglePrompter: "Show or hide the prompter"
         }
     }
 
     public var defaultShortcut: GlobalShortcut {
         switch self {
         case .record: GlobalShortcut(controlOptionCommand: 15) // R
+        case .togglePrompter: GlobalShortcut(controlOptionCommand: 17) // T
         }
     }
 }

@@ -98,8 +98,6 @@ final class PrompterController {
         return displays.first { $0.id == id }
     }
 
-    var isPrompterVisible: Bool { session.isPrompterVisible }
-
     /// The panel's window, `nil` until it has been shown.
     var panelWindowID: CGWindowID? {
         panel.flatMap { $0.windowNumber > 0 ? CGWindowID($0.windowNumber) : nil }
@@ -107,7 +105,11 @@ final class PrompterController {
 
     /// Where the panel goes on the active display, and how far down its text starts.
     var placement: PrompterPlacement? {
-        activeDisplay.map { PrompterPlacement(on: $0.geometry, textArea: settings.textAreaSize) }
+        activeDisplay.map {
+            session.isScriptHidden
+                ? PrompterPlacement(statusOnlyOn: $0.geometry)
+                : PrompterPlacement(on: $0.geometry, textArea: settings.textAreaSize)
+        }
     }
 
     // MARK: - Script
@@ -135,11 +137,7 @@ final class PrompterController {
     // MARK: - Actions
 
     func togglePrompter() {
-        if session.phase == .hidden {
-            perform(session.showPrompter())
-        } else if session.phase == .ready {
-            perform(session.stop(at: .now))
-        }
+        perform(session.togglePrompter(at: .now))
     }
 
     func rehearse() {
@@ -172,7 +170,7 @@ final class PrompterController {
 
     /// The recorder reports that the take is over, for any reason.
     func recordingDidEnd() {
-        session.recordingDidEnd(at: .now)
+        perform(session.recordingDidEnd(at: .now))
     }
 
     @discardableResult
@@ -202,6 +200,7 @@ final class PrompterController {
             switch command {
             case .showPrompter: showPanel()
             case .hidePrompter: hidePanel()
+            case .hideScript: repositionPanel()
             case .scheduleCountdownEnd(let endsAt): scheduleCountdownEnd(endsAt)
             case .startRecording: recorder?.startRecording(script: script)
             case .stopRecording(let revealsTake): recorder?.stopRecording(revealsTake: revealsTake)

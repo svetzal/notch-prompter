@@ -59,6 +59,15 @@ struct PrompterPlacementTests {
         }
     }
 
+    @Test("with the script hidden, the panel is the status row just under the notch")
+    func statusOnly() throws {
+        let placement = PrompterPlacement(statusOnlyOn: macBook)
+        let notch = try #require(macBook.notch)
+        #expect(placement.topInset == notch.height)
+        #expect(placement.frame.height == notch.height + PrompterPlacement.statusRowHeight)
+        #expect(placement.frame.insetBy(dx: PrompterPlacement.earRadius, dy: 0).contains(notch))
+    }
+
     @Test("a display without a notch hangs from the top centre with a small inset")
     func noNotch() {
         let display = DisplayGeometry(

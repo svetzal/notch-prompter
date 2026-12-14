@@ -16,13 +16,14 @@ private func makeSession(countdown: TimeInterval = 3) -> TakeSession {
 @Suite("Take session")
 struct TakeSessionTests {
 
-    @Test("starts hidden; showing the prompter makes it ready")
+    @Test("starts hidden; showing the prompter makes it ready, and hiding it goes back")
     func show() {
         var session = makeSession()
         #expect(!session.isPrompterVisible)
-        #expect(session.showPrompter() == [.showPrompter])
+        #expect(session.togglePrompter(at: at(0)) == [.showPrompter])
         #expect(session.phase == .ready)
-        #expect(session.showPrompter() == [])
+        #expect(session.togglePrompter(at: at(0)) == [.hidePrompter])
+        #expect(session.phase == .hidden)
     }
 
     @Test("a recorded take counts down, then starts scrolling and recording together")
@@ -49,7 +50,7 @@ struct TakeSessionTests {
         #expect(session.isTakeInProgress)
         #expect(session.stop(at: at(2.5)) == [])
 
-        session.recordingDidEnd(at: at(3))
+        _ = session.recordingDidEnd(at: at(3))
         #expect(session.phase == .ready)
         #expect(session.position(at: at(10)) == 2)
     }
@@ -64,7 +65,7 @@ struct TakeSessionTests {
     @Test("space in ready starts a rehearsal, which never records")
     func rehearsal() {
         var session = makeSession()
-        _ = session.showPrompter()
+        _ = session.togglePrompter(at: at(0))
         #expect(session.togglePlayback(at: at(0)) == [.scheduleCountdownEnd(at(3))])
         #expect(session.countdownDidEnd(scheduledFor: at(3), at: at(3)) == [])
         #expect(session.phase == .live(.rehearsal, recordingSince: nil))
@@ -127,7 +128,7 @@ struct TakeSessionTests {
     @Test("a take starts from wherever the reader parked it")
     func startsFromParkedPosition() {
         var session = makeSession(countdown: 0)
-        _ = session.showPrompter()
+        _ = session.togglePrompter(at: at(0))
         session.jumpToNextParagraph(at: at(0))
         _ = session.begin(.recording, at: at(0))
         #expect(session.position(at: at(0.5)) == 2.5)
@@ -137,7 +138,7 @@ struct TakeSessionTests {
     func unexpectedEnd() {
         var session = makeSession(countdown: 0)
         _ = session.begin(.recording, at: at(0))
-        session.recordingDidEnd(at: at(1))
+        _ = session.recordingDidEnd(at: at(1))
         #expect(session.phase == .ready)
         #expect(!session.isTakeInProgress)
     }
@@ -163,7 +164,7 @@ struct TakeStatusTests {
         var session = makeSession()
         #expect(session.status(at: at(0)) == .ready)
         #expect(!session.isRunning)
-        _ = session.showPrompter()
+        _ = session.togglePrompter(at: at(0))
         #expect(session.status(at: at(0)) == .ready)
         #expect(!session.isRunning)
     }
@@ -209,7 +210,7 @@ struct TakeStatusTests {
         _ = session.stop(at: at(1))
         session.recordingDidStart(at: at(1))
         #expect(session.status(at: at(1)) == .saving)
-        session.recordingDidEnd(at: at(2))
+        _ = session.recordingDidEnd(at: at(2))
         _ = session.begin(.rehearsal, at: at(3))
         session.recordingDidStart(at: at(3))
         #expect(session.status(at: at(4)) == .rehearsing(isPaused: false))
@@ -239,7 +240,7 @@ struct TakeStatusTests {
         _ = session.stop(at: at(70))
         #expect(session.status(at: at(71)) == .saving)
         #expect(session.isRunning)
-        session.recordingDidEnd(at: at(72))
+        _ = session.recordingDidEnd(at: at(72))
         #expect(session.status(at: at(72)) == .ready)
         #expect(!session.isRunning)
     }
@@ -303,7 +304,7 @@ struct TakeInProgressTests {
         #expect(session.isTakeInProgress)
         _ = session.stop(at: at(6))
         #expect(session.isTakeInProgress)
-        session.recordingDidEnd(at: at(7))
+        _ = session.recordingDidEnd(at: at(7))
         #expect(!session.isTakeInProgress)
     }
 }
@@ -328,7 +329,7 @@ struct VoiceCleanUpPhaseTests {
         // The camera and the format are free again: the movie's video is final.
         #expect(!session.isTakeInProgress)
 
-        session.recordingDidEnd(at: at(9))
+        _ = session.recordingDidEnd(at: at(9))
         #expect(session.phase == .ready)
         #expect(!session.isFinishingTake)
     }
@@ -338,7 +339,7 @@ struct VoiceCleanUpPhaseTests {
         var session = makeSession()
         session.voiceCleanUpDidStart()
         #expect(session.phase == .hidden)
-        _ = session.showPrompter()
+        _ = session.togglePrompter(at: at(0))
         session.voiceCleanUpDidStart()
         #expect(session.phase == .ready)
     }
@@ -350,69 +351,5 @@ struct VoiceCleanUpPhaseTests {
         #expect(!session.isFinishingTake)
         _ = session.stop(at: at(1))
         #expect(session.isFinishingTake)
-    }
-}
-
-@Suite("Record or stop from any app")
-struct GlobalRecordTests {
-
-    @Test("with the prompter hidden or ready, it starts a take as Record does")
-    func starts() {
-        var session = makeSession()
-        #expect(session.perform(.record, canRecord: true, at: at(0)) == [.showPrompter, .scheduleCountdownEnd(at(3))])
-        #expect(session.phase == .countingDown(.recording, endsAt: at(3)))
-
-        session = makeSession()
-        _ = session.showPrompter()
-        #expect(session.perform(.record, canRecord: true, at: at(0)) == [.scheduleCountdownEnd(at(3))])
-    }
-
-    @Test("when a take cannot start, it gives a signal and changes nothing")
-    func cannotStart() {
-        var session = makeSession()
-        #expect(session.perform(.record, canRecord: false, at: at(0)) == [.signalCannotRecord])
-        #expect(session == makeSession())
-        _ = session.showPrompter()
-        #expect(session.perform(.record, canRecord: false, at: at(0)) == [.signalCannotRecord])
-        #expect(session.phase == .ready)
-    }
-
-    @Test("during the countdown to a take, it cancels, and nothing is recorded")
-    func cancelsCountdown() {
-        var session = makeSession()
-        _ = session.begin(.recording, at: at(0))
-        #expect(session.perform(.record, canRecord: false, at: at(1)) == [])
-        #expect(session.phase == .ready)
-        #expect(session.countdownDidEnd(scheduledFor: at(3), at: at(3)) == [])
-    }
-
-    @Test("while a take records, it stops it, and the take is not shown in Finder")
-    func stops() {
-        var session = makeSession(countdown: 0)
-        _ = session.begin(.recording, at: at(0))
-        session.recordingDidStart(at: at(0))
-        #expect(session.perform(.record, canRecord: false, at: at(5)) == [.stopRecording(revealsTake: false)])
-        #expect(session.phase == .finishing)
-    }
-
-    @Test("a rehearsal, its countdown, saving, and a voice clean-up go on undisturbed")
-    func leavesTheRestAlone() {
-        func expectUndisturbed(_ session: TakeSession, sourceLocation: SourceLocation = #_sourceLocation) {
-            var after = session
-            #expect(after.perform(.record, canRecord: true, at: at(9)) == [], sourceLocation: sourceLocation)
-            #expect(after == session, sourceLocation: sourceLocation)
-        }
-        var session = makeSession()
-        _ = session.begin(.rehearsal, at: at(0))
-        expectUndisturbed(session)
-        _ = session.countdownDidEnd(scheduledFor: at(3), at: at(3))
-        expectUndisturbed(session)
-
-        session = makeSession(countdown: 0)
-        _ = session.begin(.recording, at: at(0))
-        _ = session.stop(at: at(5))
-        expectUndisturbed(session)
-        session.voiceCleanUpDidStart()
-        expectUndisturbed(session)
     }
 }

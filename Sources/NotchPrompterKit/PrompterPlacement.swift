@@ -64,6 +64,10 @@ public struct PrompterPlacement: Equatable, Sendable {
     /// The height of the status row, between the text area and the bottom edge.
     public static let statusRowHeight: CGFloat = 24
 
+    /// The width of the body with no script in it: room for the longest
+    /// status, and for a recording's time with a marker.
+    static let statusWidth: CGFloat = 210
+
     /// The panel frame, in AppKit screen coordinates.
     public let frame: CGRect
     /// How far below the frame's top edge the text area starts: the notch
@@ -88,5 +92,11 @@ public struct PrompterPlacement: Equatable, Sendable {
         let x = min(max(centerX - width / 2, minX), max(minX, maxX))
         self.frame = CGRect(x: x.rounded(), y: screen.maxY - height, width: width, height: height)
         self.topInset = topInset
+    }
+
+    /// Places the panel with only its status row, for a hidden script: just
+    /// under the notch, or at the top edge on a display without one.
+    public init(statusOnlyOn display: DisplayGeometry) {
+        self.init(on: display, textArea: CGSize(width: Self.statusWidth, height: 0))
     }
 }

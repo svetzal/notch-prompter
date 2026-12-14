@@ -44,6 +44,9 @@ public struct TakeSession: Equatable, Sendable {
     public enum Command: Equatable, Sendable {
         case showPrompter
         case hidePrompter
+        /// Shrink the panel to the take's status. The same window stays on the
+        /// screen: the screen recording leaves it out by its window ID.
+        case hideScript
         /// Call ``TakeSession/countdownDidEnd(scheduledFor:at:)`` at this moment.
         case scheduleCountdownEnd(Date)
         case startRecording
@@ -55,6 +58,11 @@ public struct TakeSession: Equatable, Sendable {
 
     public private(set) var phase: Phase = .hidden
     public private(set) var scroll: ScrollRun
+    /// The script is out of sight while a countdown, a run, or the end of a
+    /// take goes on. Only the status shows. Never true in `hidden` or `ready`.
+    public private(set) var isScriptHidden = false
+    /// Hiding the script is what stopped the scroll, so showing it starts the scroll again.
+    private var scrollsWhenShown = false
     /// Seconds of countdown before each run.
     public var countdown: TimeInterval
 
@@ -65,8 +73,14 @@ public struct TakeSession: Equatable, Sendable {
 
     // MARK: - Reading the state
 
+    /// Whether the panel is on the screen, with the script or with the status alone.
     public var isPrompterVisible: Bool {
         phase != .hidden
+    }
+
+    /// Whether the script is on the screen, which is what show and hide change.
+    public var isScriptShown: Bool {
+        isPrompterVisible && !isScriptHidden
     }
 
     /// Whether a recorded take is counting down, recording, or closing its
@@ -102,10 +116,39 @@ public struct TakeSession: Equatable, Sendable {
 
     // MARK: - Lifecycle events
 
-    public mutating func showPrompter() -> [Command] {
-        guard phase == .hidden else { return [] }
-        phase = .ready
-        return [.showPrompter]
+    /// Shows or hides the script, at any time. It never stops a countdown or a take.
+    ///
+    /// During a run, hiding holds the scroll so that the reader's place is
+    /// kept. Showing lets it go on, unless the reader had paused it.
+    public mutating func togglePrompter(at now: Date) -> [Command] {
+        switch phase {
+        case .hidden:
+            phase = .ready
+            return [.showPrompter]
+        case .ready:
+            phase = .hidden
+            return [.hidePrompter]
+        case .countingDown, .live, .finishing, .cleaningUpVoice:
+            isScriptHidden.toggle()
+            if isScriptHidden {
+                scrollsWhenShown = scroll.isPlaying
+                scroll.pause(at: now)
+                return [.hideScript]
+            }
+            if scrollsWhenShown { scroll.play(at: now) }
+            scrollsWhenShown = false
+            return [.showPrompter]
+        }
+    }
+
+    /// Nothing runs any more. A script that was hidden during the run stays hidden.
+    private mutating func becomeIdle() -> [Command] {
+        defer {
+            isScriptHidden = false
+            scrollsWhenShown = false
+        }
+        phase = isScriptHidden ? .hidden : .ready
+        return isScriptHidden ? [.hidePrompter] : []
     }
 
     /// Starts a rehearsal or a recorded take: the countdown, then the scroll.
@@ -135,7 +178,11 @@ public struct TakeSession: Equatable, Sendable {
     public mutating func countdownDidEnd(scheduledFor endsAt: Date, at now: Date) -> [Command] {
         guard case .countingDown(let mode, let expected) = phase, expected == endsAt else { return [] }
         phase = .live(mode, recordingSince: nil)
-        scroll.play(at: now)
+        if isScriptHidden {
+            scrollsWhenShown = true
+        } else {
+            scroll.play(at: now)
+        }
         return mode == .recording ? [.startRecording] : []
     }
 
@@ -154,6 +201,7 @@ public struct TakeSession: Equatable, Sendable {
     public mutating func perform(_ command: GlobalCommand, canRecord: Bool, at now: Date) -> [Command] {
         switch command {
         case .record: toggleRecording(canRecord: canRecord, at: now)
+        case .togglePrompter: togglePrompter(at: now)
         }
     }
 
@@ -185,14 +233,13 @@ public struct TakeSession: Equatable, Sendable {
             phase = .hidden
             return [.hidePrompter]
         case .countingDown:
-            phase = .ready
-            return []
+            return becomeIdle()
         case .live(.rehearsal, _):
             scroll.pause(at: now)
-            phase = .ready
-            return []
+            return becomeIdle()
         case .live(.recording, _):
             scroll.pause(at: now)
+            scrollsWhenShown = false
             phase = .finishing
             return [.stopRecording(revealsTake: revealsTake)]
         }
@@ -209,23 +256,27 @@ public struct TakeSession: Equatable, Sendable {
     /// The take is over: its movie file has closed (because we stopped it,
     /// or because recording failed on its own, such as a full disk or an
     /// unplugged camera) and any voice clean-up is done.
-    public mutating func recordingDidEnd(at now: Date) {
+    public mutating func recordingDidEnd(at now: Date) -> [Command] {
         switch phase {
         case .finishing, .cleaningUpVoice, .live(.recording, _):
             scroll.pause(at: now)
-            phase = .ready
+            return becomeIdle()
         default:
-            break
+            return []
         }
     }
 
     // MARK: - Scroll controls
 
     /// Space: start a rehearsal from ready, or pause and resume a live run.
+    /// A hidden script never moves, so then it decides what happens once it shows again.
     public mutating func togglePlayback(at now: Date) -> [Command] {
         switch phase {
         case .ready:
             return begin(.rehearsal, at: now)
+        case .live where isScriptHidden:
+            scrollsWhenShown.toggle()
+            return []
         case .live:
             scroll.togglePlayback(at: now)
             return []
