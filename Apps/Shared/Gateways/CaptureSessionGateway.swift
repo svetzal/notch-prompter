@@ -37,6 +37,8 @@ struct CameraFormatSwitch: Sendable {
 
 /// Something a take reports while it records, or at its end.
 enum RecordingEvent: Sendable {
+    /// The camera's first picture is written. Gives the time of the take's time zero.
+    case started(Date)
     /// The screen's recording stopped. The camera's goes on.
     case screenStopped(String)
     /// The take is over and its files are closed.
@@ -140,6 +142,7 @@ final class CaptureSessionGateway: NSObject, @unchecked Sendable {
                     clock: session.synchronizationClock ?? CMClockGetHostTimeClock()
                 ),
                 queue: outputs.queue,
+                didStart: { [eventContinuation] in eventContinuation.yield(.started($0)) },
                 screenDidStop: { [eventContinuation] in eventContinuation.yield(.screenStopped($0)) },
                 didEnd: { [eventContinuation] in eventContinuation.yield(.ended($0)) }
             )

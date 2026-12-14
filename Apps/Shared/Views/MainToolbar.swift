@@ -90,7 +90,7 @@ private struct RehearseButton: View {
     }
 }
 
-/// Ready, the countdown, a rehearsal, the recording's elapsed time, saving,
+/// Ready, the countdown, a rehearsal, starting, the recording's elapsed time, saving,
 /// or the voice clean-up.
 private struct TakeStatusView: View {
 
@@ -108,12 +108,10 @@ private struct TakeStatusView: View {
     @ViewBuilder
     private func content(for status: TakeStatus) -> some View {
         switch status {
-        case .ready:
-            Text("Ready").foregroundStyle(.secondary)
-        case .countingDown(let mode, let remaining):
-            Text("\(mode == .recording ? "Recording" : "Rehearsing") in \(remaining)")
-        case .rehearsing(let isPaused):
-            Text(isPaused ? "Rehearsing, paused" : "Rehearsing")
+        case .ready, .startingRecording, .saving, .cleaningUpVoice:
+            Text(status.label).foregroundStyle(.secondary)
+        case .countingDown, .rehearsing:
+            Text(status.label)
         case .recording(let elapsed):
             // The format cannot change during a take, so the current one is the take's.
             let isVertical = capture.videoFormat == .vertical
@@ -126,10 +124,6 @@ private struct TakeStatusView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Recording\(isVertical ? " vertical" : ""), \(ElapsedTime.format(elapsed))")
-        case .saving:
-            Text("Saving…").foregroundStyle(.secondary)
-        case .cleaningUpVoice:
-            Text("Cleaning up voice…").foregroundStyle(.secondary)
         }
     }
 }

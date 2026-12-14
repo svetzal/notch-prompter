@@ -30,7 +30,10 @@ public struct TakeSession: Equatable, Sendable {
         case hidden
         case ready
         case countingDown(Mode, endsAt: Date)
-        case live(Mode, startedAt: Date)
+        /// The prompter is running. `recordingSince` is when the camera's
+        /// first picture was written: `nil` in a rehearsal, and in a take
+        /// until that picture arrives.
+        case live(Mode, recordingSince: Date?)
         /// Recording has been told to stop; the movie file is still closing.
         case finishing
         /// The movie is saved, and its audio is going through the voice
@@ -63,14 +66,6 @@ public struct TakeSession: Equatable, Sendable {
         phase != .hidden
     }
 
-    /// Whether a recording is under way or closing, which locks device changes.
-    public var isRecording: Bool {
-        switch phase {
-        case .live(.recording, _), .finishing: true
-        default: false
-        }
-    }
-
     /// Whether a recorded take is counting down, recording, or closing its
     /// file. Settings that shape the movie, such as its format, hold still
     /// until it ends. A rehearsal records nothing, so it does not count.
@@ -96,12 +91,6 @@ public struct TakeSession: Equatable, Sendable {
     public func countdownRemaining(at now: Date) -> Int? {
         guard case .countingDown(_, let endsAt) = phase else { return nil }
         return max(1, Int(endsAt.timeIntervalSince(now).rounded(.up)))
-    }
-
-    /// Time since the run went live.
-    public func elapsed(at now: Date) -> TimeInterval? {
-        guard case .live(_, let startedAt) = phase else { return nil }
-        return max(0, now.timeIntervalSince(startedAt))
     }
 
     public func position(at now: Date) -> Double {
@@ -142,9 +131,17 @@ public struct TakeSession: Equatable, Sendable {
     /// nothing because its `endsAt` no longer matches.
     public mutating func countdownDidEnd(scheduledFor endsAt: Date, at now: Date) -> [Command] {
         guard case .countingDown(let mode, let expected) = phase, expected == endsAt else { return [] }
-        phase = .live(mode, startedAt: now)
+        phase = .live(mode, recordingSince: nil)
         scroll.play(at: now)
         return mode == .recording ? [.startRecording] : []
+    }
+
+    /// The camera's first picture is in the movie, taken at `start`.
+    /// Until then the take is only starting, and nothing may say it records.
+    public mutating func recordingDidStart(at start: Date) {
+        if case .live(.recording, nil) = phase {
+            phase = .live(.recording, recordingSince: start)
+        }
     }
 
     /// Esc: stop whatever is running, or hide the prompter if nothing is.

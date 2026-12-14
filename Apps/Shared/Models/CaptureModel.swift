@@ -26,6 +26,9 @@ final class CaptureModel {
     private(set) var lastTake: RecordedTake?
     var errorMessage: String?
 
+    /// Called when the camera's first picture is in the take's movie, with the time of that moment.
+    @ObservationIgnored var onRecordingStarted: (@MainActor (Date) -> Void)?
+
     /// Called when a take is over, whether it worked or not: its movie file
     /// has closed, and any work in ``finishTake`` is done.
     @ObservationIgnored var onRecordingEnded: (@MainActor () -> Void)?
@@ -119,6 +122,7 @@ final class CaptureModel {
         eventListener = Task { [weak self, events = gateway.recordingEvents] in
             for await event in events {
                 switch event {
+                case .started(let start): self?.onRecordingStarted?(start)
                 case .screenStopped(let reason): self?.screenStopped(reason)
                 case .ended(let report): await self?.recordingFinished(report)
                 }

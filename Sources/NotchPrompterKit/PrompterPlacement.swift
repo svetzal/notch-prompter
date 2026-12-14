@@ -49,6 +49,10 @@ public struct DisplayGeometry: Equatable, Sendable {
 /// On a display without a notch the same shape hangs from the top centre,
 /// over the middle of the menu bar, with a small inset so the text sits as
 /// high as the screen allows.
+///
+/// Below the text is a row for the take's status. It is always there, on
+/// every display, so the status never covers a line of the script and the
+/// panel keeps its size when a take starts.
 public struct PrompterPlacement: Equatable, Sendable {
 
     /// The radius of the concave curves where the panel meets the top edge.
@@ -57,6 +61,8 @@ public struct PrompterPlacement: Equatable, Sendable {
     public static let bottomCornerRadius: CGFloat = 20
     /// Space above the text on a display without a notch.
     public static let topInsetWithoutNotch: CGFloat = 6
+    /// The height of the status row, between the text area and the bottom edge.
+    public static let statusRowHeight: CGFloat = 24
 
     /// The panel frame, in AppKit screen coordinates.
     public let frame: CGRect
@@ -75,7 +81,7 @@ public struct PrompterPlacement: Equatable, Sendable {
         let topInset = notch?.height ?? Self.topInsetWithoutNotch
         let bodyWidth = max(textArea.width, notch?.width ?? 0)
         let width = max(0, min(bodyWidth + 2 * Self.earRadius, screen.width - 2 * margin)).rounded()
-        let height = max(0, min(topInset + textArea.height, screen.height)).rounded()
+        let height = max(0, min(topInset + textArea.height + Self.statusRowHeight, screen.height)).rounded()
         let centerX = notch?.midX ?? screen.midX
         let minX = screen.minX + margin
         let maxX = screen.maxX - margin - width

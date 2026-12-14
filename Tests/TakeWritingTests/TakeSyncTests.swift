@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import NotchPrompterKit
+import Synchronization
 import Testing
 @testable import TakeWriting
 
@@ -178,13 +179,29 @@ struct TakeSyncTests {
         #expect(!FileManager.default.fileExists(atPath: folder.screen.path))
     }
 
-    @Test("a stop before the first frame ends the take without a movie, and says so")
-    func stoppedAtOnce() async throws {
+    @Test("a take says once that it has started, with the time of its time zero")
+    func saysItStarted() async throws {
         var take = SyntheticTake()
-        take.duration = 0
+        take.duration = 3
+        take.recordsScreen = false
+        let starts = Mutex<[Date]>([])
+        take.didStart = { start in starts.withLock { $0.append(start) } }
         let folder = try TemporaryFolder()
         let report = try await take.record(into: folder.url)
 
+        #expect(starts.withLock { $0 } == [report.startedAt])
+    }
+
+    @Test("a stop before the first frame ends the take without a movie, and never says that it started")
+    func stoppedAtOnce() async throws {
+        var take = SyntheticTake()
+        take.duration = 0
+        let hasStarted = Mutex(false)
+        take.didStart = { _ in hasStarted.withLock { $0 = true } }
+        let folder = try TemporaryFolder()
+        let report = try await take.record(into: folder.url)
+
+        #expect(!hasStarted.withLock { $0 })
         #expect(report.failure != nil)
         #expect(!FileManager.default.fileExists(atPath: folder.camera.path))
     }

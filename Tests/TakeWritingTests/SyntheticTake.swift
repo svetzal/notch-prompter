@@ -37,6 +37,8 @@ struct SyntheticTake: Sendable {
     var format = VideoFormat.horizontal
     /// Run on the take's queue when the feed has reached `time`.
     var interruption: (time: Double, action: @Sendable () -> Void)?
+    /// Run when the take says the camera's first picture is written, with time zero's wall-clock time.
+    var didStart: @Sendable (Date) -> Void = { _ in }
 
     static let epoch = 5_000.0
     static let frameRate = 30.0
@@ -77,6 +79,7 @@ struct SyntheticTake: Sendable {
             setup: setup,
             queue: DispatchQueue(label: "synthetic-take"),
             now: { Date(timeIntervalSince1970: 0) },
+            didStart: didStart,
             screenDidStop: { _ in },
             didEnd: { continuation.yield($0) }
         )

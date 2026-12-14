@@ -20,9 +20,6 @@ public struct PrompterSettings: Equatable, Sendable {
     /// Space inside the panel, left and right of the text column.
     /// Wide enough that text clears the panel's rounded bottom corners.
     public static let horizontalPadding = 28.0
-    /// Space below the last line. The space above comes from the placement's
-    /// top inset, so the reading line sits right under the notch.
-    public static let bottomPadding = 8.0
     /// How much of a line the text fades out over at the top edge. Short, so
     /// the line being read is fully clear when it reaches the reading line.
     public static let topFadeLines = 0.4
@@ -60,10 +57,10 @@ public struct PrompterSettings: Equatable, Sendable {
         width - 2 * Self.horizontalPadding
     }
 
-    /// The lines and the space below them. ``PrompterPlacement`` adds the
-    /// notch above and the ears beside.
+    /// The lines alone. ``PrompterPlacement`` adds the notch above, the
+    /// status row below, and the ears beside.
     public var textAreaSize: CGSize {
-        CGSize(width: width, height: Double(visibleLines) * lineHeight + Self.bottomPadding)
+        CGSize(width: width, height: Double(visibleLines) * lineHeight)
     }
 
     /// The top fade as a fraction of the lines' height, for a gradient mask.

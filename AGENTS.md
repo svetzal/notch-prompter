@@ -35,6 +35,11 @@ and the effects facts.
 - The prompter's geometry (frame, top inset, corner radii) is decided by
   `PrompterPlacement` in the Kit. `NotchShape` and `PrompterView` only draw
   it. Keep the panel fill pure black, so it merges with the hardware notch.
+- The prompter and the toolbar say that a take records only after
+  `TakeRecording` reports the camera's first picture
+  (`TakeSession.recordingDidStart`). Never show a take as recording because
+  the app asked for it. Status goes in the panel's status row, never over
+  the script.
 - `NotchPrompter.xcodeproj` is **generated**. Never edit it. Change
   `project.yml` and run `xcodegen generate`. `Apps/macOS/Info.plist` is also
   rewritten from `project.yml`, so change plist keys there.

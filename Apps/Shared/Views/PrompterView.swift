@@ -23,18 +23,30 @@ struct PrompterView: View {
 
     var body: some View {
         TimelineView(.animation(paused: !isAnimating)) { context in
-            frame(at: context.date)
+            PrompterFace(
+                session: controller.session,
+                settings: controller.settings,
+                topInset: controller.placement?.topInset ?? PrompterPlacement.topInsetWithoutNotch,
+                date: context.date
+            )
         }
         // The placement already leaves room for the notch; do not let the
         // system's safe area push the text down a second time.
         .ignoresSafeArea()
     }
+}
 
-    private func frame(at date: Date) -> some View {
-        let session = controller.session
-        let settings = controller.settings
-        let topInset = controller.placement?.topInset ?? PrompterPlacement.topInsetWithoutNotch
-        return ZStack(alignment: .top) {
+/// The prompter at one moment. Everything it shows is passed in, so it can
+/// be drawn without a panel or a running take.
+struct PrompterFace: View {
+
+    let session: TakeSession
+    let settings: PrompterSettings
+    let topInset: CGFloat
+    let date: Date
+
+    var body: some View {
+        ZStack(alignment: .top) {
             if let remaining = session.countdownRemaining(at: date) {
                 Text("\(remaining)")
                     .font(.system(size: settings.fontSize * 2, weight: .bold, design: .rounded))
@@ -47,13 +59,13 @@ struct PrompterView: View {
             }
         }
         .padding(.top, topInset)
-        .padding(.bottom, PrompterSettings.bottomPadding)
+        .padding(.bottom, PrompterPlacement.statusRowHeight)
         .padding(.horizontal, PrompterPlacement.earRadius)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .bottomTrailing) {
-            PrompterStatus(session: session, settings: settings, date: date)
-                .padding(.trailing, PrompterPlacement.earRadius + PrompterPlacement.bottomCornerRadius / 2)
-                .padding(.bottom, 4)
+        .overlay(alignment: .bottom) {
+            PrompterStatusRow(session: session, settings: settings, date: date)
+                .frame(maxWidth: settings.textWidth)
+                .frame(height: PrompterPlacement.statusRowHeight)
         }
         .background(Color.black)
         .clipShape(
@@ -151,8 +163,13 @@ private struct PrompterLineView: View {
     }
 }
 
-/// Speed, play state, and the take timer, small in the corner.
-private struct PrompterStatus: View {
+/// The row under the script: what the take is doing, and the speed.
+///
+/// Only a take that is really recording gets the red badge. Every other
+/// state is plain, dimmed text, so the difference shows in shape and words
+/// as well as colour. Nothing here moves but the time: the row is near the
+/// lens, and the reader's eyes should stay on the script.
+private struct PrompterStatusRow: View {
 
     let session: TakeSession
     let settings: PrompterSettings
@@ -160,16 +177,51 @@ private struct PrompterStatus: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if session.isRecording {
-                Circle().fill(.red).frame(width: 7, height: 7)
-                Text(ElapsedTime.format(session.elapsed(at: date) ?? 0))
-            }
-            if case .live = session.phase, !session.scroll.isPlaying {
+            status
+            Spacer(minLength: 0)
+            if case .live(.recording, _) = session.phase, !session.scroll.isPlaying {
                 Text("Paused")
+                    .accessibilityLabel("Scroll paused")
             }
             Text("\(Int(settings.wordsPerMinute)) wpm")
         }
         .font(.system(size: 11, weight: .medium).monospacedDigit())
         .foregroundStyle(.white.opacity(0.6))
+        .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        let status = session.status(at: date)
+        switch status {
+        case .ready:
+            EmptyView()
+        case .recording(let elapsed):
+            RecordingBadge(elapsed: elapsed)
+                .accessibilityElement()
+                .accessibilityLabel(status.label)
+                .accessibilityAddTraits(.updatesFrequently)
+        default:
+            Text(status.label)
+        }
+    }
+}
+
+/// A filled red badge with a dot, "REC", and the time.
+private struct RecordingBadge: View {
+
+    let elapsed: TimeInterval
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().frame(width: 6, height: 6)
+            Text("REC").fontWeight(.bold)
+            Text(ElapsedTime.format(elapsed))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        // Dark enough for white text to stay readable on it.
+        .background(Color(red: 0.76, green: 0.11, blue: 0.11), in: Capsule())
     }
 }

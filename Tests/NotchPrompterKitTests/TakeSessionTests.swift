@@ -35,10 +35,9 @@ struct TakeSessionTests {
         #expect(session.position(at: at(2)) == 0)
 
         #expect(session.countdownDidEnd(scheduledFor: at(3), at: at(3)) == [.startRecording])
-        #expect(session.phase == .live(.recording, startedAt: at(3)))
-        #expect(session.isRecording)
+        #expect(session.phase == .live(.recording, recordingSince: nil))
+        #expect(session.isTakeInProgress)
         #expect(session.position(at: at(4.5)) == 1.5)
-        #expect(session.elapsed(at: at(4.5)) == 1.5)
     }
 
     @Test("stopping a recorded take stops recording and waits for the file")
@@ -47,7 +46,7 @@ struct TakeSessionTests {
         _ = session.begin(.recording, at: at(0))
         #expect(session.stop(at: at(2)) == [.stopRecording])
         #expect(session.phase == .finishing)
-        #expect(session.isRecording)
+        #expect(session.isTakeInProgress)
         #expect(session.stop(at: at(2.5)) == [])
 
         session.recordingDidEnd(at: at(3))
@@ -59,7 +58,7 @@ struct TakeSessionTests {
     func noCountdown() {
         var session = makeSession(countdown: 0)
         #expect(session.begin(.recording, at: at(0)) == [.showPrompter, .startRecording])
-        #expect(session.phase == .live(.recording, startedAt: at(0)))
+        #expect(session.phase == .live(.recording, recordingSince: nil))
     }
 
     @Test("space in ready starts a rehearsal, which never records")
@@ -68,8 +67,8 @@ struct TakeSessionTests {
         _ = session.showPrompter()
         #expect(session.togglePlayback(at: at(0)) == [.scheduleCountdownEnd(at(3))])
         #expect(session.countdownDidEnd(scheduledFor: at(3), at: at(3)) == [])
-        #expect(session.phase == .live(.rehearsal, startedAt: at(3)))
-        #expect(!session.isRecording)
+        #expect(session.phase == .live(.rehearsal, recordingSince: nil))
+        #expect(!session.isTakeInProgress)
     }
 
     @Test("space during a live run pauses and resumes the scroll only")
@@ -78,7 +77,7 @@ struct TakeSessionTests {
         _ = session.begin(.recording, at: at(0))
         #expect(session.togglePlayback(at: at(1)) == [])
         #expect(session.position(at: at(5)) == 1)
-        #expect(session.phase == .live(.recording, startedAt: at(0)))
+        #expect(session.phase == .live(.recording, recordingSince: nil))
         _ = session.togglePlayback(at: at(5))
         #expect(session.position(at: at(6)) == 2)
     }
@@ -140,7 +139,7 @@ struct TakeSessionTests {
         _ = session.begin(.recording, at: at(0))
         session.recordingDidEnd(at: at(1))
         #expect(session.phase == .ready)
-        #expect(!session.isRecording)
+        #expect(!session.isTakeInProgress)
     }
 
     @Test("rewind, nudge, and speed act on the scroll")
@@ -188,10 +187,54 @@ struct TakeStatusTests {
         #expect(session.isRunning)
     }
 
+    @Test("a take reads as recording only from the camera's first picture, and its time counts from there")
+    func firstPicture() {
+        var session = makeSession(countdown: 0)
+        _ = session.begin(.recording, at: at(0))
+        #expect(session.status(at: at(1)) == .startingRecording)
+        session.recordingDidStart(at: at(2))
+        #expect(session.status(at: at(2.5)) == .recording(elapsed: 0.5))
+        // Only the first picture counts, and a clock that steps back never shows a negative time.
+        session.recordingDidStart(at: at(3))
+        #expect(session.status(at: at(4)) == .recording(elapsed: 2))
+        #expect(session.status(at: at(1)) == .recording(elapsed: 0))
+    }
+
+    @Test("a first picture that arrives after Stop, or with no take, does not read as recording")
+    func latePicture() {
+        var session = makeSession(countdown: 0)
+        session.recordingDidStart(at: at(0))
+        #expect(session.status(at: at(0)) == .ready)
+        _ = session.begin(.recording, at: at(0))
+        _ = session.stop(at: at(1))
+        session.recordingDidStart(at: at(1))
+        #expect(session.status(at: at(1)) == .saving)
+        session.recordingDidEnd(at: at(2))
+        _ = session.begin(.rehearsal, at: at(3))
+        session.recordingDidStart(at: at(3))
+        #expect(session.status(at: at(4)) == .rehearsing(isPaused: false))
+    }
+
+    @Test("each status has its own words", arguments: [
+        (TakeStatus.ready, "Ready"),
+        (.countingDown(.recording, remaining: 3), "Recording in 3"),
+        (.countingDown(.rehearsal, remaining: 1), "Rehearsing in 1"),
+        (.rehearsing(isPaused: false), "Rehearsing"),
+        (.rehearsing(isPaused: true), "Rehearsing, paused"),
+        (.startingRecording, "Starting…"),
+        (.recording(elapsed: 65), "Recording, 1:05"),
+        (.saving, "Saving…"),
+        (.cleaningUpVoice, "Cleaning up voice…")
+    ])
+    func labels(status: TakeStatus, label: String) {
+        #expect(status.label == label)
+    }
+
     @Test("a recording shows its elapsed time, then saving while the file closes")
     func recording() {
         var session = makeSession(countdown: 0)
         _ = session.begin(.recording, at: at(0))
+        session.recordingDidStart(at: at(0))
         #expect(session.status(at: at(65)) == .recording(elapsed: 65))
         _ = session.stop(at: at(70))
         #expect(session.status(at: at(71)) == .saving)
@@ -283,7 +326,6 @@ struct VoiceCleanUpPhaseTests {
         #expect(session.begin(.recording, at: at(6)) == [])
         #expect(session.stop(at: at(6)) == [])
         // The camera and the format are free again: the movie's video is final.
-        #expect(!session.isRecording)
         #expect(!session.isTakeInProgress)
 
         session.recordingDidEnd(at: at(9))

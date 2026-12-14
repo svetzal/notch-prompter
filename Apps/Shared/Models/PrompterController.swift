@@ -156,6 +156,11 @@ final class PrompterController {
         session.voiceCleanUpDidStart()
     }
 
+    /// The recorder reports that the camera's first picture is written.
+    func recordingDidStart(at start: Date) {
+        session.recordingDidStart(at: start)
+    }
+
     /// The recorder reports that the take is over, for any reason.
     func recordingDidEnd() {
         session.recordingDidEnd(at: .now)

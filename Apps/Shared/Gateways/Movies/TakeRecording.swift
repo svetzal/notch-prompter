@@ -50,6 +50,9 @@ final class TakeRecording: @unchecked Sendable {
     let queue: DispatchQueue
     private let setup: Setup
     private let now: @Sendable () -> Date
+    /// The camera's first picture is in its movie. Gives the wall-clock time
+    /// of time zero. Runs on `queue`, at most once.
+    private let didStart: @Sendable (Date) -> Void
     /// The screen recording stopped while the take goes on. Runs on `queue`.
     private let screenDidStop: @Sendable (String) -> Void
     /// The take is over and its files are closed. Runs on `queue`, once.
@@ -74,12 +77,14 @@ final class TakeRecording: @unchecked Sendable {
         setup: Setup,
         queue: DispatchQueue,
         now: @escaping @Sendable () -> Date = { .now },
+        didStart: @escaping @Sendable (Date) -> Void,
         screenDidStop: @escaping @Sendable (String) -> Void,
         didEnd: @escaping @Sendable (Report) -> Void
     ) {
         self.setup = setup
         self.queue = queue
         self.now = now
+        self.didStart = didStart
         self.screenDidStop = screenDidStop
         self.didEnd = didEnd
         start = TakeStart(expectsMicrophone: setup.microphone != nil)
@@ -110,7 +115,11 @@ final class TakeRecording: @unchecked Sendable {
         let placed = CMTime(takeSeconds: takeTime)
         if placed > CMTime(takeSeconds: lastFrameTime), let frame = try? sample.retimed(at: placed),
            camera?.appendVideo(frame) == true {
-            frameInterval = lastFrameTime < 0 ? 0 : takeTime - lastFrameTime
+            if lastFrameTime < 0 {
+                didStart(report.startedAt)
+            } else {
+                frameInterval = takeTime - lastFrameTime
+            }
             lastFrameTime = takeTime
         } else {
             droppedFrames += 1

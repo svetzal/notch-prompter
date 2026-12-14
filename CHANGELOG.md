@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- A recording indicator on the prompter. A row under the script shows a red
+  badge with REC and the time while a take records, and plain grey words for
+  the countdown, a rehearsal, saving, and the voice clean-up. The badge, and
+  the time in the toolbar, start with the camera's first picture, not with
+  the end of the countdown; until then both show "Starting…". The row has
+  its own space, so the prompter is 16 points taller and the speed no longer
+  covers the last line of the script.
 - Screen recording. Choose a display under Screen Recording in the right
   column, and each take becomes a folder with `camera.mov`, `screen.mov`,
   and `take.json`. `screen.mov` is the display at its own pixel size in

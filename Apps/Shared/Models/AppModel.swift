@@ -33,6 +33,7 @@ final class AppModel {
             }
         }
         prompter.recorder = capture
+        capture.onRecordingStarted = { [weak prompter] in prompter?.recordingDidStart(at: $0) }
         capture.onRecordingEnded = { [weak prompter] in prompter?.recordingDidEnd() }
         capture.prompterWindowID = { [weak prompter] in prompter?.panelWindowID }
         capture.finishTake = { [weak self] take in await self?.cleanUpVoice(of: take) }

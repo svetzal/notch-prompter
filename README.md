@@ -63,7 +63,7 @@ Control-click the toolbar, or choose View > Customize Toolbar.
 | Where | Control |
 | --- | --- |
 | Left | Prompter (show or hide it), Rehearse |
-| Centre | Take status: Ready, the countdown, Rehearsing, or a red dot with the recording time. Saving… while the movie file closes, then Cleaning up voice… while the voice chain runs. |
+| Centre | Take status: Ready, the countdown, Rehearsing, Starting…, or a red dot with the recording time. Saving… while the movie file closes, then Cleaning up voice… while the voice chain runs. |
 | Right | Speed (− / wpm / +), Prompter Settings, Video Effects, Record |
 | Optional | Mic Modes, which opens the system Microphone Modes panel. It is not in the toolbar by default; add it with Customize Toolbar. |
 
@@ -147,6 +147,22 @@ The prompter grows out of the notch. `PrompterPlacement` places it from
 - On a display without a notch, the same shape hangs from the top centre,
   over the middle of the menu bar. The text starts 6 points below the top
   edge.
+
+Below the script there is a status row. It has its own space on every
+display, so it never covers the script or the notch:
+
+| The take | The left side of the row shows |
+| --- | --- |
+| Ready | Nothing |
+| Counting down | "Recording in 3" or "Rehearsing in 3", in grey |
+| Rehearsing | "Rehearsing", or "Rehearsing, paused", in grey |
+| Waiting for the camera's first picture | "Starting…", in grey |
+| Recording | A red badge with a dot, REC, and the recording time |
+| Saving, or cleaning up the voice | "Saving…" or "Cleaning up voice…", in grey |
+
+The red badge shows only after the camera's first picture is in the movie.
+The time is the movie's time. The right side of the row shows the speed, and
+"Paused" when the scroll is paused during a recording.
 
 The panel floats above the menu bar and its status items, on every Space and
 over full-screen apps. It never takes focus, and clicks pass through it.
