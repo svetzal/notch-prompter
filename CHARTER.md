@@ -33,6 +33,12 @@ scroll, and the recording.
   Effects panel.
 - Local recording of video and audio to a movie file. The system applies its
   video effects before the app gets the frames, so recordings include them.
+- Local recording of one display with the take, for videos that show the
+  computer. The screen goes in its own movie file beside the camera's, and
+  every file of a take shares one timeline, so they line up without manual
+  sync. The prompter does not appear in the screen recording. The app does
+  not composite the two; that is an editing decision, made afterwards in
+  another tool. Stacey approved this on 2026-12-13.
 - Horizontal (16:9) or vertical (9:16) takes.
 - The state of the system microphone mode (Standard, Voice Isolation, Wide
   Spectrum), with a button that opens the system Microphone Modes panel.
