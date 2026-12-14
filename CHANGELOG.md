@@ -7,6 +7,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Screen recording. Choose a display under Screen Recording in the right
+  column, and each take becomes a folder with `camera.mov`, `screen.mov`,
+  and `take.json`. `screen.mov` is the display at its own pixel size in
+  HEVC, with a copy of the microphone and the system audio on separate
+  tracks, and without the prompter. Both movies start at the same moment,
+  have the same duration, and stay in sync: in a simulated take of 35
+  minutes with drifting clocks, everything stayed within half a millisecond.
+  If the screen recording stops during a take, the camera goes on. Off is
+  the default, and a take is then a single movie, as before. Not yet
+  checked with a real display.
+- The log says how many frames and how much sound a take lost.
 - Voice clean-up. Edit Chain… in the new Voice section opens a window that
   lists the Audio Unit effects installed on the Mac. Add them to a chain,
   put them in order, bypass or remove them, and set each one up in its own
@@ -63,6 +74,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- All takes are now written with video and audio data outputs and
+  `AVAssetWriter`, in place of `AVCaptureMovieFileOutput`. The encoder
+  settings are the ones AVFoundation recommends for the session, with the
+  audio at 48 kHz as before. If the camera or the microphone is
+  disconnected during a take, the app saves what it has and says why the
+  take stopped. Not yet checked with a real camera.
 - The camera preview shows the camera's whole frame, in the camera's own
   shape, instead of filling a 16:9 box.
 - Takes record audio at 48 kHz instead of the session preset's 24 kHz.

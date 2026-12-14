@@ -12,9 +12,11 @@ scroll, and the recording. `CHARTER.md` sets the scope.
 
 | Path | What lives there |
 | --- | --- |
-| `Sources/NotchPrompterKit` | Functional core. Script parsing, prompter layout, the scroll engine, panel placement, the take state machine, the effects model, the video format crop and native format choice, file naming, the voice chain and its sync arithmetic. No SwiftUI, AppKit, or AVFoundation. |
+| `Sources/NotchPrompterKit` | Functional core. Script parsing, prompter layout, the scroll engine, panel placement, the take state machine, the effects model, the video format crop and native format choice, the take's timeline and its clock arithmetic, `take.json`, file naming, the voice chain and its sync arithmetic. No SwiftUI, AppKit, or AVFoundation. |
 | `Tests/NotchPrompterKitTests` | Swift Testing suites for the Kit. |
-| `Apps/Shared/Gateways` | Thin adapters over AppKit, AVFoundation, and the file system. |
+| `Apps/Shared/Gateways` | Thin adapters over AppKit, AVFoundation, ScreenCaptureKit, and the file system. |
+| `Apps/Shared/Gateways/Movies` | The adapters that read and write movies. The package also builds them, as `TakeWriting`, so that tests can drive them. |
+| `Tests/TakeWritingTests` | Records imaginary takes through the real movie writers and measures the sync in the finished files. |
 | `Apps/Shared/Models` | Observable app models that run the Kit's logic against the gateways. |
 | `Apps/Shared/Views` | SwiftUI views. |
 | `Apps/macOS` | App entry point, Info.plist, entitlements. |
@@ -43,10 +45,11 @@ scheme.
 1. Pick or write a script in the left column. Scripts autosave a second after
    you stop typing, and on ⌘S.
 2. Check the camera, microphone, and effects in the right column, and pick
-   Horizontal or Vertical under the preview.
+   Horizontal or Vertical under the preview. To record a display too, choose
+   it under Screen Recording.
 3. Click Record in the toolbar, or press ⌘R. After the countdown, the
    prompter scrolls and the recording runs. Click Stop or press Esc to stop
-   both. Finder shows the new movie.
+   both. Finder shows the new movie, or the take's folder.
 
 Rehearse (⇧⌘R, or Space while the prompter shows) runs the prompter without
 recording. The Prompter toggle (⇧⌘P) puts the panel up without starting it,
@@ -70,7 +73,8 @@ system Video Effects panel. Record becomes Stop while a countdown, a run, or
 saving is under way. Each control's tooltip names its keyboard shortcut.
 
 The right column keeps the camera preview, the video format, the camera and
-microphone pickers, the microphone mode, the effects state, the voice
+microphone pickers, the microphone mode, the display to record, the effects
+state, the voice
 clean-up chain, and a link to the last take.
 
 ### Keys while the prompter shows
@@ -257,6 +261,106 @@ timestamp and the script title, for example
 A second take in the same second gets `-2`. Device changes are held back
 while a take records.
 
+The audio is AAC at 48 kHz. If the camera or the microphone is disconnected,
+the take stops, the app saves what it has, and a message says why. The app
+writes each movie in fragments of 10 seconds. If the app crashes, the movie
+opens and plays up to the last fragment.
+
+## Screen recording
+
+The app can record one display with each take. The screen goes in its own
+movie beside the camera's movie. The two movies start at the same moment,
+have the same duration, and stay in sync. You can put them in an editing
+tool at the same start time, with no manual sync. The app does not combine
+them.
+
+### Choose the display
+
+1. In the Screen Recording section of the right column, choose a display.
+   Off is the default. The app remembers the choice.
+2. If macOS asks for access, allow it in System Settings, under Screen &
+   System Audio Recording. Then open the app again.
+
+A take cannot start while the chosen display is not connected, or while
+access is off. The section says which of the two it is. The app never
+records a different display from the one you chose.
+
+### The take's folder
+
+With a display chosen, a take is a folder. It has the name that the movie
+would have, without `.mov`.
+
+| File | Contents |
+| --- | --- |
+| `camera.mov` | The camera and the microphone, the same as a take without the screen |
+| `screen.mov` | The display at its own pixel size, in HEVC, with the pointer, at up to 30 frames per second. Audio track 1 is a second copy of the microphone. Audio track 2 is the system audio. |
+| `take.json` | The facts about the take, for other tools |
+
+The prompter is not in the picture. All other windows are, and the app's
+main window is one of them. macOS sends a picture only when the screen
+changes, so `screen.mov` has a variable frame rate. While the screen is
+still, the app writes the last picture again about once each second.
+
+The take starts when the camera starts. The display starts a moment later.
+The app shows the display's first picture from time zero, and `take.json`
+says when that picture was really taken.
+
+If the screen recording stops during a take, the camera continues. A message
+says why it stopped, and `screen.mov` keeps what it has.
+
+After the take, Finder shows the folder. Voice clean-up works on
+`camera.mov` and keeps `camera-original.mov` beside it. The microphone track
+in `screen.mov` stays as recorded.
+
+### take.json
+
+| Field | Meaning |
+| --- | --- |
+| `version` | 1. It increases when a reader must treat the file differently. New fields do not change it. |
+| `startedAt` | The wall-clock time of time zero, in UTC |
+| `duration` | Seconds. It is missing if the app stopped during the take. |
+| `script` | The script's title and file name |
+| `display` | The display's name, and its scale in pixels per point |
+| `camera` | File name, pixel size, audio tracks in order, dropped frames, and microphone gaps |
+| `screen` | File name, pixel size, audio tracks in order, duration, dropped frames, late frames, `firstPictureAt`, and system audio gaps |
+| `screenProblem` | Why the screen recording stopped early or gave no file |
+
+A gap is sound that did not arrive. The app puts silence in its place, so
+the sound after it stays in sync. The `recording` log has the same counts.
+
+### How the files stay in sync
+
+The camera, the microphone, the display, and the system audio can each run
+on a different hardware clock. A difference of 50 parts per million is 90
+milliseconds after 30 minutes. A movie writer plays audio by its sample
+count. It ignores the times on the audio buffers, so it does not correct
+this difference, and it closes up a gap. This was measured with
+`AVAssetWriter` on macOS 27.2.
+
+So the count of microphone samples is the clock of the take:
+
+- The microphone is written without a change. Lost sound becomes silence.
+- Each camera frame and each picture of the display gets the time that the
+  microphone count had at that moment. The app converts the display's times
+  from its clock to the capture session's clock first.
+- The system audio is resampled by a very small amount, so that it follows
+  the microphone.
+
+`TakeTimeline.swift` and `SystemAudioAligner.swift` in the Kit do this
+arithmetic. `swift test` records imaginary takes with clocks that drift,
+through the same movie writers as the app, and reads the files back. A
+longer test records an imaginary take of 35 minutes. It takes about two
+minutes:
+
+```bash
+NOTCH_PROMPTER_LONG_TAKE=1 swift test --filter longTake
+```
+
+In that test, the display's pictures and both microphone tracks were within
+0.05 milliseconds of the camera's pictures, and the system audio was within
+0.5 milliseconds, at the start and at the end. The test does not use a real
+camera, microphone, or display.
+
 ## Video format
 
 The Format control under the camera preview records each take as
@@ -299,7 +403,7 @@ How the cut is made, for a camera without a native format:
 1. At the start of each take, `VideoCrop` in the Kit works out the kept
    region from the camera's current format: centred, even pixel sizes, and
    never larger than the camera's frame.
-2. The movie output's encoder is asked for that size with aspect-fill
+2. The camera's encoder is asked for that size with aspect-fill
    scaling, so it writes the cut frame while it records. Clean-aperture
    metadata is not used, because many players and upload services ignore
    it.
@@ -362,7 +466,8 @@ its parameters. If the plug-in can be resized, you can resize its window.
 When the chain is on and has an active plug-in, each take goes through it
 after the app saves the take and gives it its shape:
 
-1. The app renames the take to `<name>-original.mov`.
+1. The app renames the take to `<name>-original.mov`. In a take's folder,
+   this is `camera-original.mov`.
 2. The app decodes the audio to 48 kHz, runs it through the plug-ins faster
    than real time, and encodes it to AAC at 48 kHz. It copies the video as
    it is, without a new encode, and keeps the movie's metadata.
@@ -375,7 +480,7 @@ name and says what went wrong. The take is never lost.
 
 Clean Up Again, under the last take, runs it through the chain again, for
 example after you change a plug-in's settings. It always reads the
-`-original`, so processing never stacks. Reveal Both shows the two files in
+`-original`, so processing never stacks. Reveal Both shows the two movies in
 Finder. For a take that you recorded with the chain off, the button is
 Clean Up Voice.
 
@@ -406,7 +511,8 @@ chose this trade-off on 2026-10-12. Install only plug-ins you trust.
 
 If the app stops during a clean-up, the take is safe. At the next launch,
 the app finds an `-original` without its take and puts it back under the
-take's name, and it removes the clean-up's unfinished working file. The
+take's name, and it removes the clean-up's unfinished working file. It does
+this in the recordings folder and in each take's folder. The
 `recording` log says what it did. A plug-in that does not load shows "Not
 loadable" in the chain, and a take does not go through it.
 

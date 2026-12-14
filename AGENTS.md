@@ -12,19 +12,24 @@ and the effects facts.
 
 - Logic belongs in `Sources/NotchPrompterKit`: script parsing, layout, the
   scroll engine, panel placement, the take state machine, the effects model,
-  naming, and the voice chain with its file names, latency arithmetic, and
+  naming, the take's timeline and `take.json`, and the voice chain with its
+  file names, latency arithmetic, and
   parameter controls. It must not import SwiftUI, AppKit, or AVFoundation.
   It is the functional core, tested with `swift test` alone.
-- `Apps/Shared/Gateways` holds thin adapters over AppKit, AVFoundation, and
-  `FileManager`. Keep logic out of them. If a gateway grows a decision, move
-  the decision into the Kit and test it there.
+- `Apps/Shared/Gateways` holds thin adapters over AppKit, AVFoundation,
+  ScreenCaptureKit, and `FileManager`. Keep logic out of them. If a gateway
+  grows a decision, move the decision into the Kit and test it there.
+- `Apps/Shared/Gateways/Movies` is built twice: in the app, and by the
+  package as the `TakeWriting` target, so that `swift test` can drive the
+  real movie writers without a host app. Files in it may use only the Kit
+  and system frameworks, and each other.
 - `Apps/Shared/Models` holds the observable models that carry out the Kit's
   decisions. `TakeSession` decides; `PrompterController` executes its
   commands. Keep that split.
 - `Apps/Shared/Views` holds SwiftUI. `Apps/macOS` stays thin.
 - The take controls are in the main window's toolbar (`MainToolbar`). The
-  session column holds the camera, effects state, the voice chain, and the
-  last take only; do not add run controls back to it. The Prompter menu and the toolbar tooltips
+  session column holds the camera, the display to record, effects state, the
+  voice chain, and the last take only; do not add run controls back to it. The Prompter menu and the toolbar tooltips
   share their shortcuts through `Shortcuts`, and the toolbar's status comes
   from `TakeSession.status(at:)` in the Kit.
 - The prompter's geometry (frame, top inset, corner radii) is decided by
@@ -85,10 +90,11 @@ and the effects facts.
   region) is `VideoCrop` in the Kit. The gateways only apply it. It is the
   path for cameras without a format of the take's shape; with one, the
   source already has the shape and `needsCrop` is false.
-- The crop path is the movie output's video settings: width, height,
-  and `AVVideoScalingModeResizeAspectFill`, set at the start of each take.
-  When no crop is needed, leave the connection at the session preset's own
-  settings. Do not rely on `AVVideoCleanApertureKey`; players and upload
+- The crop path is the camera writer's video settings: width, height,
+  and `AVVideoScalingModeResizeAspectFill`, set at the start of each take
+  from the first frame's own size (`VideoCrop.encodedSize`). The other
+  encoder settings are the ones AVFoundation recommends for the session.
+  Do not rely on `AVVideoCleanApertureKey`; players and upload
   services ignore it.
 - Keep the self-check after each take (`CaptureModel.confirmShape`): it
   reads the movie's displayed size and re-crops by export when the shape is
@@ -97,6 +103,39 @@ and the effects facts.
   right shape on every camera in use.
 - `centerStageRectOfInterest` is unavailable on macOS. Do not try to steer
   Center Stage to the crop.
+
+## Recording and sync: rules
+
+`SampleOutputs` gives camera and microphone samples to a `TakeRecording`,
+and `ScreenCapture` gives it the display and the system audio. It writes
+`MovieWriter`s; `ScreenMovie` is the screen's side. There is one recording
+path, for takes with and without the screen. The Kit decides every time:
+`TakeStart`, `MicrophoneTimeline`, `ScreenPictureTimeline`, and
+`SystemAudioAligner`.
+
+- `AVAssetWriter` lays audio down by sample count. It ignores buffer
+  timestamps, for slow drift and for a gap of a whole second (measured on
+  macOS 27.2). Never try to fix audio timing by retiming buffers. Give it
+  unbroken audio from time zero, with silence where sound was lost.
+- The microphone's sample count is the take's clock. Pictures are placed on
+  it. The system audio is resampled to it. Do not resample or cut the
+  microphone to follow another clock.
+- Samples from the capture session are on `synchronizationClock`.
+  ScreenCaptureKit's are on the stream's own `synchronizationClock`. Convert
+  with `convertTime(_:to:)`. Never assume they are the same clock.
+- Both movies start their session at zero and end it at the same time.
+- Never wait for the screen. The camera starts at once, the display's first
+  picture is moved back to time zero, and a failure in `ScreenMovie` or
+  `ScreenCapture` ends only the screen's movie.
+- Leave the prompter out with the content filter's excluded windows. If its
+  window cannot be found, do not record the screen. `sharingType` is not
+  enough for ScreenCaptureKit.
+- Never drop sound because a writer is not ready. Queue it. Pictures may be
+  dropped, and every drop is counted in the log and in `take.json`.
+- `take.json` is a contract with other tools. Add fields; do not rename or
+  remove them.
+- After a change here, run the long check as well as the gates:
+  `NOTCH_PROMPTER_LONG_TAKE=1 swift test --filter longTake`.
 
 ## Voice clean-up: rules
 
@@ -128,7 +167,8 @@ sync (`LatencyCompensation`, `SampleContinuity`).
   `-original` back under the take's name, removes leftover working files,
   and logs what it did. Keep it. `RecordingNaming` never gives a take a
   name that ends in `-original`, so the sweep cannot mistake a take for an
-  original.
+  original. In a folder with a `take.json`, the sweep touches only
+  `camera.mov` and its clean-up files (`TakeFiles.interruptedCleanUps`).
 - Never lose the recorded take. The first clean-up renames the take to
   `<name>-original.mov` before it writes anything. The result goes to a
   hidden working file and replaces the take's name only when it is complete.
@@ -162,6 +202,9 @@ Swift 6 language mode with complete strict concurrency.
 - `CaptureSessionGateway` confines the `AVCaptureSession` to one serial
   queue; that is why it is `@unchecked Sendable`. Every session call goes
   through `onQueue`. Do not touch the session from anywhere else.
+- `SampleOutputs.queue` is a second serial queue. Every sample arrives on
+  it, and `TakeRecording`, `ScreenMovie`, and `MovieWriter` are used only
+  there.
 - Models and AppKit gateways are `@MainActor`. KVO and notification
   callbacks hop to the main actor before touching them.
 
@@ -177,5 +220,6 @@ swift test && swiftlint lint --strict && xcodegen generate && \
 
 The gates cannot check the parts that need a camera, a microphone, or a
 notched screen: the panel flush with the top edge around the real notch,
-effects state, an actual recording, and the shape of a vertical take. After changing those paths, run the app and check them by
-hand.
+effects state, an actual recording, the display's stream and its permission,
+the prompter's absence from `screen.mov`, and the shape of a vertical take.
+After changing those paths, run the app and check them by hand.
