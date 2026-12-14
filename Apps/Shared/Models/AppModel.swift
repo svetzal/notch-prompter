@@ -22,27 +22,29 @@ final class AppModel {
         self.capture = capture
         self.voice = voice
         prompter.setDocument(library.document)
-        prompter.scriptTitle = library.selectedTitle
+        prompter.script = library.selectedForTake
         library.onChange = { [weak prompter, weak library] in
             guard let prompter, let library else { return }
-            let switchedScript = prompter.scriptTitle != library.selectedTitle
+            let switchedScript = prompter.script != library.selectedForTake
             prompter.setDocument(library.document)
-            prompter.scriptTitle = library.selectedTitle
+            prompter.script = library.selectedForTake
             if switchedScript {
                 prompter.rewindIfIdle()
             }
         }
         prompter.recorder = capture
         capture.onRecordingEnded = { [weak prompter] in prompter?.recordingDidEnd() }
+        capture.prompterWindowID = { [weak prompter] in prompter?.panelWindowID }
         capture.finishTake = { [weak self] take in await self?.cleanUpVoice(of: take) }
         voice.recoverInterruptedCleanUps(in: RecordingFolder.url)
         Task { await capture.start() }
     }
 
     /// Whether a recorded take can start now: nothing running, no voice
-    /// clean-up under way, and the camera allowed.
+    /// clean-up under way, the camera allowed, and the chosen display ready.
     var canRecord: Bool {
         prompter.session.canBegin && !voice.isCleaningUp && capture.access.canUseCamera
+            && capture.screen.source.allowsRecording
     }
 
     /// The first error any model is holding, for the window's alert.
@@ -57,7 +59,7 @@ final class AppModel {
     }
 
     /// A saved take goes through the voice chain when the chain is on.
-    private func cleanUpVoice(of take: URL) async {
+    private func cleanUpVoice(of take: RecordedTake) async {
         guard voice.chain.cleansTakes else { return }
         prompter.voiceCleanUpDidStart()
         await voice.cleanUp(take: take)

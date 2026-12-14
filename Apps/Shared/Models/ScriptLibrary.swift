@@ -47,6 +47,11 @@ final class ScriptLibrary {
         selectedFileName.map(ScriptNaming.title(forFileName:))
     }
 
+    /// The selected script, as a take's manifest names it.
+    var selectedForTake: TakeManifest.Script? {
+        selectedFileName.map { .init(title: ScriptNaming.title(forFileName: $0), file: $0) }
+    }
+
     private let store: ScriptStore
     private let defaults: UserDefaults
     private var autosaveTask: Task<Void, Never>?

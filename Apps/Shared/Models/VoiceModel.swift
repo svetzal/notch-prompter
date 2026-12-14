@@ -22,7 +22,7 @@ final class VoiceModel {
         didSet { save() }
     }
     /// The take whose voice is being cleaned up, if one is.
-    private(set) var takeBeingCleaned: URL?
+    private(set) var takeBeingCleaned: RecordedTake?
     /// The effects the chain can use, for the chain window.
     private(set) var installedEffects: [AudioUnitComponent] = []
     /// Plug-ins that could not be loaded, with the reason.
@@ -62,9 +62,9 @@ final class VoiceModel {
         !chain.activeEntries.isEmpty && !isCleaningUp
     }
 
-    /// The unprocessed take kept beside `take`, if there is one.
-    func original(of take: URL) -> URL? {
-        TakeVoiceCleanUp.original(of: take)
+    /// The unprocessed movie kept beside the take's camera movie, if there is one.
+    func original(of take: RecordedTake) -> URL? {
+        TakeVoiceCleanUp.original(of: take.camera)
     }
 
     // MARK: - Editing the chain
@@ -166,19 +166,19 @@ final class VoiceModel {
     /// Runs `take` through the chain's active plug-ins, reading its
     /// `-original` if it has one. Afterwards the take's name holds the
     /// processed take or, if the clean-up failed, the recorded take.
-    func cleanUp(take: URL) async {
+    func cleanUp(take: RecordedTake) async {
         guard !isCleaningUp else { return }
         // Settings changed in an open window count, without closing it first.
         saveOpenSettings()
         let entries = chain.activeEntries
         takeBeingCleaned = take
         defer { takeBeingCleaned = nil }
-        let name = take.lastPathComponent
+        let name = take.files.cameraPath
         Logger.recording.notice("Voice clean-up of \(name, privacy: .public) started: \(self.chain.summary, privacy: .public)")
         let started = Date.now
         do {
-            let result = try await TakeVoiceCleanUp.run(take: take, through: entries)
-            Self.log(result, seconds: Date.now.timeIntervalSince(started))
+            let result = try await TakeVoiceCleanUp.run(take: take.camera, through: entries)
+            Self.log(result, of: name, seconds: Date.now.timeIntervalSince(started))
         } catch VoiceProcessorError.noAudio {
             Logger.recording.notice("Voice clean-up of \(name, privacy: .public) skipped: the take has no audio")
         } catch {
@@ -191,7 +191,7 @@ final class VoiceModel {
         }
     }
 
-    private static func log(_ result: TakeVoiceCleanUp.Result, seconds: TimeInterval) {
+    private static func log(_ result: TakeVoiceCleanUp.Result, of name: String, seconds: TimeInterval) {
         let report = result.report
         for plugin in report.plugins {
             Logger.recording.notice("""
@@ -201,7 +201,7 @@ final class VoiceModel {
         }
         let trimmed = Double(report.latencyFrames) / report.sampleRate * 1_000
         Logger.recording.notice("""
-            Voice clean-up of \(result.take.lastPathComponent, privacy: .public) finished in \
+            Voice clean-up of \(name, privacy: .public) finished in \
             \(seconds, format: .fixed(precision: 2), privacy: .public) s: \
             \(report.inputFrames, privacy: .public) frames in, \(report.outputFrames, privacy: .public) frames out, \
             \(report.channelCount, privacy: .public) channel(s) at \(Int(report.sampleRate), privacy: .public) Hz, \

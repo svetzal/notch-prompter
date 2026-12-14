@@ -4,8 +4,8 @@ import NotchPrompterKit
 import Observation
 import os
 
-/// The camera, the microphone, their permissions, the video effects, the
-/// microphone mode, and the video format.
+/// The camera, the microphone, the display to record, their permissions, the
+/// video effects, the microphone mode, and the video format.
 @MainActor
 @Observable
 final class CaptureModel {
@@ -23,7 +23,7 @@ final class CaptureModel {
     /// The camera's current frame size, `nil` without a camera.
     private(set) var cameraSize: PixelSize?
     /// The last take that finished writing.
-    private(set) var lastRecording: URL?
+    private(set) var lastTake: RecordedTake?
     var errorMessage: String?
 
     /// Called when a take is over, whether it worked or not: its movie file
@@ -32,7 +32,10 @@ final class CaptureModel {
 
     /// Runs on a saved take once it has its shape, before it is shown. The
     /// take stays finishing until this returns. The voice clean-up runs here.
-    @ObservationIgnored var finishTake: (@MainActor (URL) async -> Void)?
+    @ObservationIgnored var finishTake: (@MainActor (RecordedTake) async -> Void)?
+
+    /// The prompter's window, which the screen recording leaves out.
+    @ObservationIgnored var prompterWindowID: (@MainActor () -> CGWindowID?)?
 
     /// The camera chosen in the window, remembered while it is disconnected.
     var preferredCameraID: String? {
@@ -73,7 +76,10 @@ final class CaptureModel {
         }
     }
 
+    let screen: ScreenModel
     @ObservationIgnored let gateway = CaptureSessionGateway()
+    /// The display's stream for the take being recorded.
+    @ObservationIgnored private var screenCapture: ScreenCapture?
     @ObservationIgnored private let discovery = DeviceDiscovery()
     @ObservationIgnored private let effectsGateway = EffectsGateway()
     @ObservationIgnored private let microphoneModeGateway = MicrophoneModeGateway()
@@ -83,9 +89,16 @@ final class CaptureModel {
     /// Whether the current take still wants a recording. Guards against a
     /// stop that arrives while the start is still on its way to the session.
     @ObservationIgnored private var wantsRecording = false
-    @ObservationIgnored private var outcomeListener: Task<Void, Never>?
-    /// The format of the take being recorded, for checking the finished file.
-    @ObservationIgnored private var recordingFormat = VideoFormat.horizontal
+    @ObservationIgnored private var eventListener: Task<Void, Never>?
+    /// The take being recorded.
+    @ObservationIgnored private var currentTake: CurrentTake?
+
+    private struct CurrentTake {
+        let take: RecordedTake
+        let format: VideoFormat
+        /// For a take with a screen.
+        let manifest: TakeManifest?
+    }
 
     private enum Keys {
         static let camera = "capture.cameraID"
@@ -95,6 +108,7 @@ final class CaptureModel {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        screen = ScreenModel(defaults: defaults)
         preferredCameraID = defaults.string(forKey: Keys.camera)
         preferredMicrophoneID = defaults.string(forKey: Keys.microphone)
         videoFormat = defaults.string(forKey: Keys.videoFormat).flatMap(VideoFormat.init(rawValue:)) ?? .horizontal
@@ -102,9 +116,12 @@ final class CaptureModel {
         effectsGateway.onChange = { [weak self] in self?.refreshCameraState() }
         microphoneModeGateway.onChange = { [weak self] in self?.refreshMicrophoneMode() }
         refreshMicrophoneMode()
-        outcomeListener = Task { [weak self, outcomes = gateway.recordingOutcomes] in
-            for await outcome in outcomes {
-                await self?.recordingFinished(outcome)
+        eventListener = Task { [weak self, events = gateway.recordingEvents] in
+            for await event in events {
+                switch event {
+                case .screenStopped(let reason): self?.screenStopped(reason)
+                case .ended(let report): await self?.recordingFinished(report)
+                }
             }
         }
     }
@@ -127,13 +144,18 @@ final class CaptureModel {
     func recheckAccess() {
         let before = access
         refreshAccess()
+        screen.recheckAccess()
         if access != before {
             applySelection()
         }
     }
 
     func openPrivacySettings(for medium: CaptureAccess.Medium) {
-        let pane = medium == .camera ? "Privacy_Camera" : "Privacy_Microphone"
+        let pane = switch medium {
+        case .camera: "Privacy_Camera"
+        case .microphone: "Privacy_Microphone"
+        case .screen: "Privacy_ScreenCapture"
+        }
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
             NSWorkspace.shared.open(url)
         }
@@ -194,7 +216,7 @@ final class CaptureModel {
             do {
                 let formatSwitch = try await gateway.use(videoDeviceID: camera, audioDeviceID: microphone, videoFormat: format)
                 if let formatSwitch {
-                    Self.logFormatSwitch(formatSwitch)
+                    CaptureLog.formatSwitch(formatSwitch)
                 }
             } catch {
                 self?.errorMessage = error.localizedDescription
@@ -203,32 +225,6 @@ final class CaptureModel {
             self?.refreshCameraState()
             // A new microphone may not support the chosen mode.
             self?.refreshMicrophoneMode()
-        }
-    }
-
-    private static func logFormatSwitch(_ formatSwitch: CameraFormatSwitch) {
-        let format = formatSwitch.videoFormat.rawValue
-        guard formatSwitch.isRequestedFormat else {
-            Logger.recording.notice("""
-                Camera format did not hold for \(format, privacy: .public) takes: asked for \
-                \(formatSwitch.requestedSize, privacy: .public), but after the configuration committed \
-                the camera runs \(formatSwitch.size, privacy: .public)
-                """)
-            return
-        }
-        if formatSwitch.isNative {
-            Logger.recording.notice("""
-                Camera switched from \(formatSwitch.presetSize, privacy: .public) \
-                to its native \(formatSwitch.size, privacy: .public) format for \(format, privacy: .public) takes
-                """)
-        } else {
-            // The size here may still be the old format: the preset moves the
-            // camera after the lock is released. The take-start line logs the
-            // size each take actually used.
-            Logger.recording.notice("""
-                Camera has no native \(format, privacy: .public) format; the session preset chooses one \
-                and each \(format, privacy: .public) take is cropped
-                """)
         }
     }
 
@@ -267,26 +263,71 @@ final class CaptureModel {
 
     // MARK: - Recording
 
+    private func screenStopped(_ reason: String) {
+        errorMessage = "The screen is no longer being recorded: \(reason). The camera is still recording."
+        stopScreen()
+    }
+
+    /// Nothing waits for this, so a display that will not stop cannot hold up the take.
+    private func stopScreen() {
+        guard let capture = screenCapture else { return }
+        screenCapture = nil
+        Task { await capture.stop() }
+    }
+
     /// Checks the finished take's shape, then hands it to ``finishTake``,
     /// before showing it. The take stays "Saving" until the check, and any
     /// re-crop, is done. The camera is free again once the video is final.
-    private func recordingFinished(_ outcome: RecordingOutcome) async {
-        if let failure = outcome.failure {
+    private func recordingFinished(_ report: TakeRecording.Report) async {
+        stopScreen()
+        CaptureLog.end(of: report)
+        guard let current = currentTake else { return endRecording() }
+        currentTake = nil
+        if let failure = report.failure {
             errorMessage = "The take did not finish recording: \(failure)"
         } else {
+            tellProblems(of: report)
             do {
-                try await Self.confirmShape(of: outcome.url, format: recordingFormat)
+                try await Self.confirmShape(of: current.take.camera, format: current.format)
             } catch {
                 Logger.recording.error("Could not give the take its shape: \(error.localizedDescription, privacy: .public)")
-                errorMessage = "The take was saved, but could not be made \(recordingFormat.displayName.lowercased()): "
+                errorMessage = "The take was saved, but could not be made \(current.format.displayName.lowercased()): "
                     + error.localizedDescription
             }
+        }
+        finishManifest(of: current, with: report)
+        if report.failure == nil {
             releaseDevices()
-            await finishTake?(outcome.url)
-            lastRecording = outcome.url
-            NSWorkspace.shared.activateFileViewerSelecting([outcome.url])
+            await finishTake?(current.take)
+            lastTake = current.take
+            NSWorkspace.shared.activateFileViewerSelecting([current.take.url])
+        } else {
+            current.take.discardIfEmpty()
         }
         endRecording()
+    }
+
+    private func finishManifest(of current: CurrentTake, with report: TakeRecording.Report) {
+        guard var manifest = current.manifest, report.camera != nil || report.screen != nil else { return }
+        manifest.startedAt = report.startedAt
+        manifest.duration = report.camera == nil ? nil : report.duration
+        manifest.camera = report.camera
+        manifest.screen = report.screen
+        manifest.screenProblem = report.screenProblem
+        do {
+            try current.take.write(manifest)
+        } catch {
+            errorMessage = "The take was saved, but its take.json was not: \(error.localizedDescription)"
+        }
+    }
+
+    /// The take is saved, but not as the person expects.
+    private func tellProblems(of report: TakeRecording.Report) {
+        if let note = report.note {
+            errorMessage = "The recording stopped early: \(note). The take up to then is saved."
+        } else if let problem = report.screenProblem {
+            errorMessage = "The take was saved, but its screen recording is not complete: \(problem)."
+        }
     }
 
     /// The self-check on a finished take. If the encoder did not write the
@@ -325,11 +366,15 @@ final class CaptureModel {
 
 extension CaptureModel: TakeRecorder {
 
-    func startRecording(scriptTitle: String?) {
+    func startRecording(script: TakeManifest.Script?) {
         wantsRecording = true
         isConfigurationLocked = true
         let pendingConfiguration = configuration
-        let gateway = gateway
+        let display = screen.displayToRecord
+        if display == nil, let notice = screen.source.notice {
+            // It was ready when the countdown started. The take goes on, and the person hears of it now.
+            errorMessage = "\(notice.title). This take records the camera alone."
+        }
         Task { [weak self] in
             await pendingConfiguration?.value
             guard let self, wantsRecording else {
@@ -337,68 +382,57 @@ extension CaptureModel: TakeRecorder {
                 return
             }
             do {
-                let format = videoFormat
-                recordingFormat = format
-                let existing = try RecordingFolder.prepare()
-                let name = RecordingNaming.uniqueFileName(
-                    RecordingNaming.fileName(scriptTitle: scriptTitle, date: .now, format: format),
-                    existing: existing
-                )
-                let crop = try await gateway.startRecording(to: RecordingFolder.url.appending(path: name), format: format)
-                Self.logStart(of: crop)
-                Self.logEdgeLight(effectsGateway.snapshot.edgeLight)
-                Self.logMicrophoneMode(preferred: microphoneModeGateway.preferred, active: microphoneModeGateway.active)
+                let recording = try await startWriting(script: script, display: display)
                 if !wantsRecording {
-                    await gateway.stopRecording()
+                    gateway.stopRecording()
+                } else if let display {
+                    await startScreen(display, into: recording)
                 }
             } catch {
                 errorMessage = "Could not start recording: \(error.localizedDescription)"
+                currentTake?.take.discardIfEmpty()
+                currentTake = nil
                 endRecording()
             }
         }
     }
 
-    private static func logStart(of crop: VideoCrop) {
-        let format = crop.format.rawValue
-        if !crop.needsCrop, crop.format == .vertical {
-            Logger.recording.notice("vertical take: native \(crop.source, privacy: .public) format; no crop")
-        } else if crop.needsCrop {
-            Logger.recording.notice("""
-                \(format, privacy: .public) take: camera \(crop.source, privacy: .public), \
-                encoder asked for \(crop.output, privacy: .public) with aspect fill
-                """)
-        } else {
-            Logger.recording.notice(
-                "\(format, privacy: .public) take: camera \(crop.source, privacy: .public) already has the shape; no crop"
-            )
+    private func startWriting(script: TakeManifest.Script?, display: DisplayInfo?) async throws -> TakeRecording {
+        let format = videoFormat
+        let take = try RecordingFolder.prepareTake(
+            movieName: RecordingNaming.fileName(scriptTitle: script?.title, date: .now, format: format),
+            recordsScreen: display != nil
+        )
+        let manifest = display.map {
+            TakeManifest(startedAt: .now, script: script, display: .init(name: $0.name, scale: $0.scale))
         }
+        currentTake = CurrentTake(take: take, format: format, manifest: manifest)
+        if let manifest {
+            // So that a take cut off by a crash still says what it is.
+            try take.write(manifest)
+        }
+        let (recording, crop) = try await gateway.startRecording(to: take.camera, screenURL: take.screen, format: format)
+        CaptureLog.start(of: crop)
+        CaptureLog.edgeLight(effectsGateway.snapshot.edgeLight)
+        CaptureLog.microphoneMode(preferred: microphoneModeGateway.preferred, active: microphoneModeGateway.active)
+        return recording
     }
 
-    /// Edge Light changes how a take looks but leaves no mark in the file,
-    /// so this log line is the only record of whether it was on. Below
-    /// macOS 26.2 every value reads false.
-    private static func logEdgeLight(_ reading: EffectReading) {
-        Logger.recording.notice("""
-            Edge Light at take start: enabled \(reading.isEnabled, privacy: .public), \
-            active \(reading.isActive, privacy: .public), \
-            format supported \(reading.isSupported, privacy: .public)
-            """)
-    }
-
-    /// Read at take start, not from the window's copy, so the log has the
-    /// mode with the take's audio route in place. Whether the mode applies
-    /// to a capture session's recording is still to be confirmed; logging
-    /// both values lets a take's log answer that.
-    private static func logMicrophoneMode(preferred: MicrophoneMode, active: MicrophoneMode) {
-        Logger.recording.notice("""
-            Microphone mode at take start: preferred \(preferred.displayName, privacy: .public), \
-            active \(active.displayName, privacy: .public)
-            """)
+    /// The camera is already recording, and goes on if this fails.
+    private func startScreen(_ display: DisplayInfo, into recording: TakeRecording) async {
+        let capture = ScreenCapture()
+        screenCapture = capture
+        do {
+            try await capture.start(display: display.id, excluding: prompterWindowID?(), into: recording)
+        } catch {
+            let reason = error.localizedDescription
+            recording.queue.async { recording.screenStreamFailed(reason) }
+        }
     }
 
     func stopRecording() {
         wantsRecording = false
-        let gateway = gateway
-        Task { await gateway.stopRecording() }
+        gateway.stopRecording()
+        stopScreen()
     }
 }

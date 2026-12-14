@@ -12,17 +12,17 @@ struct LastTakeSection: View {
 
     var body: some View {
         Section {
-            if let lastRecording = capture.lastRecording {
+            if let lastTake = capture.lastTake {
                 LabeledContent("Last take") {
-                    Button(lastRecording.lastPathComponent) {
-                        NSWorkspace.shared.activateFileViewerSelecting([lastRecording])
+                    Button(lastTake.name) {
+                        NSWorkspace.shared.activateFileViewerSelecting([lastTake.url])
                     }
                     .buttonStyle(.link)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help("Show in Finder")
                 }
-                cleanUpControls(for: lastRecording)
+                cleanUpControls(for: lastTake)
             } else {
                 Text("No takes yet").foregroundStyle(.secondary)
             }
@@ -37,7 +37,7 @@ struct LastTakeSection: View {
     }
 
     @ViewBuilder
-    private func cleanUpControls(for take: URL) -> some View {
+    private func cleanUpControls(for take: RecordedTake) -> some View {
         let original = voice.original(of: take)
         HStack {
             Button(original == nil ? "Clean Up Voice" : "Clean Up Again") {
@@ -47,9 +47,9 @@ struct LastTakeSection: View {
             .help("Run the take as recorded through the voice chain, replacing any earlier clean-up")
             if let original {
                 Button("Reveal Both") {
-                    NSWorkspace.shared.activateFileViewerSelecting([take, original])
+                    NSWorkspace.shared.activateFileViewerSelecting([take.camera, original])
                 }
-                .help("Show the cleaned-up take and the take as recorded in Finder")
+                .help("Show the cleaned-up movie and the movie as recorded in Finder")
             }
         }
     }

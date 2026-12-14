@@ -18,7 +18,7 @@ struct VoiceSection: View {
             if let take = voice.takeBeingCleaned {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("Cleaning up \(take.lastPathComponent)…")
+                    Text("Cleaning up \(take.name)…")
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }

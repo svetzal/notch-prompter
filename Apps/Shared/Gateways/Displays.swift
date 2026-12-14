@@ -4,7 +4,11 @@ import NotchPrompterKit
 /// A connected display, as the prompter sees it.
 struct DisplayInfo: Identifiable, Hashable {
     let id: CGDirectDisplayID
+    /// Stays the same across restarts, unlike `id`.
+    let uuid: String
     let name: String
+    /// Pixels per point.
+    let scale: Double
     let geometry: DisplayGeometry
 
     var hasNotch: Bool { geometry.notch != nil }
@@ -24,7 +28,9 @@ enum Displays {
             }
             return DisplayInfo(
                 id: number.uint32Value,
+                uuid: uuid(of: number.uint32Value),
                 name: screen.localizedName,
+                scale: screen.backingScaleFactor,
                 geometry: DisplayGeometry(
                     frame: screen.frame,
                     safeAreaTop: screen.safeAreaInsets.top,
@@ -33,5 +39,10 @@ enum Displays {
                 )
             )
         }
+    }
+
+    private static func uuid(of id: CGDirectDisplayID) -> String {
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return String(id) }
+        return CFUUIDCreateString(nil, uuid) as String
     }
 }

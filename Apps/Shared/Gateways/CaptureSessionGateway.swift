@@ -35,11 +35,12 @@ struct CameraFormatSwitch: Sendable {
     let isRequestedFormat: Bool
 }
 
-/// How a recording ended.
-struct RecordingOutcome: Sendable {
-    let url: URL
-    /// `nil` when the movie file is complete and playable.
-    let failure: String?
+/// Something a take reports while it records, or at its end.
+enum RecordingEvent: Sendable {
+    /// The screen's recording stopped. The camera's goes on.
+    case screenStopped(String)
+    /// The take is over and its files are closed.
+    case ended(TakeRecording.Report)
 }
 
 /// Owns the `AVCaptureSession`.
@@ -52,18 +53,14 @@ struct RecordingOutcome: Sendable {
 final class CaptureSessionGateway: NSObject, @unchecked Sendable {
 
     let session = AVCaptureSession()
-    /// One element per finished recording, successful or not.
-    let recordingOutcomes: AsyncStream<RecordingOutcome>
+    /// One `ended` for every recording that started, successful or not.
+    let recordingEvents: AsyncStream<RecordingEvent>
 
     private let queue = DispatchQueue(label: "com.mojility.notch-prompter.capture")
-    private let outcomeContinuation: AsyncStream<RecordingOutcome>.Continuation
-    private let movieOutput = AVCaptureMovieFileOutput()
+    private let eventContinuation: AsyncStream<RecordingEvent>.Continuation
+    private let outputs = SampleOutputs()
     private var videoInput: AVCaptureDeviceInput?
     private var audioInput: AVCaptureDeviceInput?
-    private var isRecordingRequested = false
-    /// The video connection whose encoder settings were changed for a crop,
-    /// so the next uncropped take can put them back.
-    private var croppedConnection: AVCaptureConnection?
     /// The take shape the camera's format was last chosen for. A change of
     /// camera chooses again.
     private var appliedVideoFormat: VideoFormat?
@@ -77,8 +74,31 @@ final class CaptureSessionGateway: NSObject, @unchecked Sendable {
     private var lockedCamera: AVCaptureDevice?
 
     override init() {
-        (recordingOutcomes, outcomeContinuation) = AsyncStream.makeStream()
+        (recordingEvents, eventContinuation) = AsyncStream.makeStream()
         super.init()
+        let center = NotificationCenter.default
+        center.addObserver(
+            self, selector: #selector(deviceWasDisconnected), name: AVCaptureDevice.wasDisconnectedNotification, object: nil
+        )
+        center.addObserver(
+            self, selector: #selector(sessionFailed), name: AVCaptureSession.runtimeErrorNotification, object: session
+        )
+    }
+
+    /// Keeps what a take has when its camera or microphone goes away.
+    @objc private func deviceWasDisconnected(_ notification: Notification) {
+        guard let device = notification.object as? AVCaptureDevice else { return }
+        let (id, name) = (device.uniqueID, device.localizedName)
+        queue.async { [self] in
+            if [videoInput, audioInput].contains(where: { $0?.device.uniqueID == id }) {
+                outputs.endRecording(note: "\(name) was disconnected")
+            }
+        }
+    }
+
+    @objc private func sessionFailed(_ notification: Notification) {
+        let error = notification.userInfo?[AVCaptureSessionErrorKey] as? NSError
+        outputs.endRecording(note: error?.localizedDescription ?? "the camera stopped")
     }
 
     /// Uses the given devices (by `uniqueID`, `nil` for none), puts the
@@ -100,30 +120,37 @@ final class CaptureSessionGateway: NSObject, @unchecked Sendable {
         return formatSwitch
     }
 
-    /// Starts writing a QuickTime movie of the current inputs to `url`, in
-    /// the shape of `format`, and returns the crop it asked the encoder for.
-    /// The result arrives on ``recordingOutcomes``.
-    func startRecording(to url: URL, format: VideoFormat) async throws -> VideoCrop {
-        try await onQueue {
-            guard let device = self.videoInput?.device, let connection = self.movieOutput.connection(with: .video) else {
-                throw CaptureError.noCamera
-            }
-            let crop = VideoCrop(source: device.activeFormat.pixelSize, format: format)
-            self.applyEncoderSettings(for: crop, on: connection)
-            self.applyAudioSettings()
-            self.isRecordingRequested = true
-            self.movieOutput.startRecording(to: url, recordingDelegate: self)
-            return crop
+    /// Starts writing the camera and the microphone to `cameraURL`, in the
+    /// shape of `format`. With a `screenURL`, the recording also waits for a
+    /// ``ScreenCapture`` to give it the display.
+    ///
+    /// Returns the recording and the crop the camera's format needs. The
+    /// result arrives on ``recordingEvents``.
+    func startRecording(
+        to cameraURL: URL, screenURL: URL?, format: VideoFormat
+    ) async throws -> (recording: TakeRecording, crop: VideoCrop) {
+        try await onQueue { [self] in
+            guard let device = videoInput?.device else { throw CaptureError.noCamera }
+            let recording = TakeRecording(
+                setup: try outputs.setup(
+                    cameraURL: cameraURL,
+                    screenURL: screenURL,
+                    format: format,
+                    microphone: audioInput?.device,
+                    clock: session.synchronizationClock ?? CMClockGetHostTimeClock()
+                ),
+                queue: outputs.queue,
+                screenDidStop: { [eventContinuation] in eventContinuation.yield(.screenStopped($0)) },
+                didEnd: { [eventContinuation] in eventContinuation.yield(.ended($0)) }
+            )
+            outputs.begin(recording)
+            return (recording, VideoCrop(source: device.activeFormat.pixelSize, format: format))
         }
     }
 
     /// Stops the recording, if one was started. Safe to call more than once.
-    func stopRecording() async {
-        try? await onQueue {
-            guard self.isRecordingRequested else { return }
-            self.isRecordingRequested = false
-            self.movieOutput.stopRecording()
-        }
+    func stopRecording() {
+        outputs.endRecording()
     }
 
     /// Runs `work` on the session queue. Only call from outside that queue.
@@ -135,53 +162,17 @@ final class CaptureSessionGateway: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Has the encoder write the crop's size, cut from the centre of the
-    /// camera's frame. Must run on `queue`.
-    ///
-    /// On macOS the movie output's video settings may carry a size and a
-    /// scaling mode; aspect fill scales the frame to cover that size and cuts
-    /// the overflow equally from both sides. When no crop is needed, the
-    /// connection keeps the session preset's own settings, as it always has.
-    private func applyEncoderSettings(for crop: VideoCrop, on connection: AVCaptureConnection) {
-        if croppedConnection === connection {
-            // nil puts back the settings the session preset chooses.
-            movieOutput.setOutputSettings(nil, for: connection)
-            croppedConnection = nil
-        }
-        guard crop.needsCrop else { return }
-        let presetCodec = movieOutput.outputSettings(for: connection)[AVVideoCodecKey] as? String
-        movieOutput.setOutputSettings([
-            AVVideoCodecKey: presetCodec ?? AVVideoCodecType.h264.rawValue,
-            AVVideoWidthKey: crop.output.width,
-            AVVideoHeightKey: crop.output.height,
-            AVVideoScalingModeKey: AVVideoScalingModeResizeAspectFill
-        ], for: connection)
-        croppedConnection = connection
-    }
-
-    /// Records the voice at 48 kHz, the rate video tools expect. The session
-    /// preset alone writes 24 kHz AAC. Every other choice the preset makes,
-    /// such as the format and the channel count, stays as it is. Must run on
-    /// `queue`.
-    private func applyAudioSettings() {
-        guard let connection = movieOutput.connection(with: .audio) else { return }
-        var settings = movieOutput.outputSettings(for: connection)
-        settings[AVSampleRateKey] = Self.audioSampleRate
-        movieOutput.setOutputSettings(settings, for: connection)
-    }
-
-    private static let audioSampleRate = 48_000.0
-
     /// Puts the devices into the session. Returns whether the camera input
     /// changed. Must run on `queue`.
     private func configureInputs(videoDeviceID: String?, audioDeviceID: String?) throws -> Bool {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
-        let previousVideoInput = videoInput
+        let (previousVideoInput, previousAudioInput) = (videoInput, audioInput)
         videoInput = try replacing(videoInput, with: videoDeviceID)
         audioInput = try replacing(audioInput, with: audioDeviceID)
-        if !session.outputs.contains(movieOutput), session.canAddOutput(movieOutput) {
-            session.addOutput(movieOutput)
+        outputs.add(to: session)
+        if videoInput !== previousVideoInput || audioInput !== previousAudioInput {
+            outputs.configure(microphone: audioInput?.device)
         }
         return videoInput !== previousVideoInput
     }
@@ -267,22 +258,6 @@ final class CaptureSessionGateway: NSObject, @unchecked Sendable {
         guard session.canAddInput(input) else { throw CaptureError.cannotAddInput(device.localizedName) }
         session.addInput(input)
         return input
-    }
-}
-
-extension CaptureSessionGateway: AVCaptureFileOutputRecordingDelegate {
-
-    func fileOutput(
-        _ output: AVCaptureFileOutput,
-        didFinishRecordingTo outputFileURL: URL,
-        from connections: [AVCaptureConnection],
-        error: (any Error)?
-    ) {
-        // AVFoundation reports some complete recordings (a size or duration
-        // limit reached) with an error that says the file finished anyway.
-        let finished = (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool
-        let failure = (error == nil || finished == true) ? nil : error?.localizedDescription
-        outcomeContinuation.yield(RecordingOutcome(url: outputFileURL, failure: failure))
     }
 }
 

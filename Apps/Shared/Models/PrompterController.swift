@@ -10,7 +10,7 @@ import Observation
 @MainActor
 protocol TakeRecorder: AnyObject {
     /// Begins writing a movie for the take. Reports the end through `PrompterController.recordingDidEnd()`.
-    func startRecording(scriptTitle: String?)
+    func startRecording(script: TakeManifest.Script?)
     func stopRecording()
 }
 
@@ -38,8 +38,8 @@ final class PrompterController {
         }
     }
 
-    /// The title of the script being read, for naming recordings.
-    var scriptTitle: String?
+    /// The script being read, for naming and describing recordings.
+    var script: TakeManifest.Script?
 
     @ObservationIgnored weak var recorder: TakeRecorder?
 
@@ -96,6 +96,11 @@ final class PrompterController {
     }
 
     var isPrompterVisible: Bool { session.isPrompterVisible }
+
+    /// The panel's window, `nil` until it has been shown.
+    var panelWindowID: CGWindowID? {
+        panel.flatMap { $0.windowNumber > 0 ? CGWindowID($0.windowNumber) : nil }
+    }
 
     /// Where the panel goes on the active display, and how far down its text starts.
     var placement: PrompterPlacement? {
@@ -184,7 +189,7 @@ final class PrompterController {
             case .showPrompter: showPanel()
             case .hidePrompter: hidePanel()
             case .scheduleCountdownEnd(let endsAt): scheduleCountdownEnd(endsAt)
-            case .startRecording: recorder?.startRecording(scriptTitle: scriptTitle)
+            case .startRecording: recorder?.startRecording(script: script)
             case .stopRecording: recorder?.stopRecording()
             }
         }

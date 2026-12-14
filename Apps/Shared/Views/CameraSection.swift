@@ -126,14 +126,15 @@ private struct MicrophoneModeRow: View {
     }
 }
 
-private struct AccessNoticeView: View {
+/// What is wrong with a permission or a device, and the button that leads to its setting.
+struct AccessNoticeView: View {
 
     let notice: CaptureAccess.Notice
     let openSettings: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(notice.title, systemImage: notice.medium == .camera ? "video.slash" : "mic.slash")
+            Label(notice.title, systemImage: symbol)
                 .font(.headline)
                 .foregroundStyle(.orange)
             Text(notice.detail)
@@ -145,5 +146,13 @@ private struct AccessNoticeView: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private var symbol: String {
+        switch notice.medium {
+        case .camera: "video.slash"
+        case .microphone: "mic.slash"
+        case .screen: "display.trianglebadge.exclamationmark"
+        }
     }
 }
