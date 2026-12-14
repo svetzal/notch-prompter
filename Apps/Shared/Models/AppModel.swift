@@ -41,7 +41,8 @@ final class AppModel {
         capture.prompterWindowID = { [weak prompter] in prompter?.panelWindowID }
         capture.finishTake = { [weak self] take in await self?.cleanUpVoice(of: take) }
         prompter.isTypingShortcut = { [weak shortcuts] in shortcuts?.capturing != nil }
-        shortcuts.start { [weak self] command in
+        prompter.onAvailableCommandsChange = { [weak shortcuts] in shortcuts?.available = $0 }
+        shortcuts.start(available: prompter.session.availableGlobalCommands) { [weak self] command in
             guard let self else { return }
             self.prompter.perform(command, canRecord: canRecord)
         }

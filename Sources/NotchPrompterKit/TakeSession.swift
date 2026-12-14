@@ -194,14 +194,33 @@ public struct TakeSession: Equatable, Sendable {
         }
     }
 
+    /// The shortcuts from any app that can do something now.
+    ///
+    /// The app takes a combination away from every other app while it
+    /// listens for it, so it listens only for these.
+    public var availableGlobalCommands: Set<GlobalCommand> {
+        switch phase {
+        case .hidden, .ready, .countingDown, .finishing, .cleaningUpVoice: [.record, .togglePrompter]
+        case .live: [.record, .togglePrompter, .toggleScroll, .nextParagraph]
+        }
+    }
+
     /// A shortcut pressed in any app, perhaps while this one is out of sight.
     ///
     /// `canRecord` is whether the camera, the display, and the voice
     /// clean-up allow a take. It matters only when one would start.
     public mutating func perform(_ command: GlobalCommand, canRecord: Bool, at now: Date) -> [Command] {
+        guard availableGlobalCommands.contains(command) else { return [] }
         switch command {
-        case .record: toggleRecording(canRecord: canRecord, at: now)
-        case .togglePrompter: togglePrompter(at: now)
+        case .record:
+            return toggleRecording(canRecord: canRecord, at: now)
+        case .togglePrompter:
+            return togglePrompter(at: now)
+        case .toggleScroll:
+            return togglePlayback(at: now)
+        case .nextParagraph:
+            jumpToNextParagraph(at: now)
+            return []
         }
     }
 

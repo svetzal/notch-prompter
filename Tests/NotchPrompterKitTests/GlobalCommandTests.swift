@@ -205,3 +205,61 @@ struct HiddenScriptTests {
         #expect(session == toggled)
     }
 }
+
+@Suite("Shortcuts from any app, by phase")
+struct GlobalCommandPhaseTests {
+
+    @Test("the scroll's shortcuts work only during a run; record, and show or hide, always do")
+    func available() {
+        let always: Set<GlobalCommand> = [.record, .togglePrompter]
+        var session = makeSession()
+        #expect(session.availableGlobalCommands == always)
+        _ = session.begin(.rehearsal, at: at(0))
+        #expect(session.availableGlobalCommands == always)
+        _ = session.countdownDidEnd(scheduledFor: at(3), at: at(3))
+        #expect(session.availableGlobalCommands == always.union([.toggleScroll, .nextParagraph]))
+        _ = session.stop(at: at(4))
+        #expect(session.availableGlobalCommands == always)
+
+        session = makeSession(countdown: 0)
+        _ = session.begin(.recording, at: at(0))
+        #expect(session.availableGlobalCommands.isSuperset(of: [.toggleScroll, .nextParagraph]))
+        _ = session.togglePrompter(at: at(1))
+        #expect(session.availableGlobalCommands.isSuperset(of: [.toggleScroll, .nextParagraph]))
+        _ = session.stop(at: at(1))
+        #expect(session.availableGlobalCommands == always)
+        session.voiceCleanUpDidStart()
+        #expect(session.availableGlobalCommands == always)
+    }
+
+    @Test("pausing the scroll leaves the take recording, and never starts a rehearsal")
+    func toggleScroll() {
+        var session = makeSession()
+        _ = session.togglePrompter(at: at(0))
+        #expect(session.perform(.toggleScroll, canRecord: true, at: at(0)) == [])
+        #expect(session.phase == .ready)
+
+        _ = session.begin(.recording, at: at(0))
+        _ = session.perform(.toggleScroll, canRecord: true, at: at(1))
+        _ = session.countdownDidEnd(scheduledFor: at(3), at: at(3))
+        session.recordingDidStart(at: at(3))
+        #expect(session.position(at: at(4)) == 1)
+        #expect(session.perform(.toggleScroll, canRecord: false, at: at(4)) == [])
+        #expect(session.position(at: at(6)) == 1)
+        #expect(session.status(at: at(6)) == .recording(elapsed: 3))
+        _ = session.perform(.toggleScroll, canRecord: false, at: at(6))
+        #expect(session.position(at: at(7)) == 2)
+    }
+
+    @Test("next paragraph moves on during a run, also while the script is hidden, and at no other time")
+    func nextParagraph() {
+        var session = makeSession(countdown: 0)
+        _ = session.togglePrompter(at: at(0))
+        _ = session.perform(.nextParagraph, canRecord: true, at: at(0))
+        #expect(session.position(at: at(0)) == 0)
+        _ = session.begin(.rehearsal, at: at(0))
+        _ = session.togglePrompter(at: at(0.5))
+        #expect(session.perform(.nextParagraph, canRecord: true, at: at(0.5)) == [])
+        #expect(session.position(at: at(0.5)) == 2)
+    }
+}

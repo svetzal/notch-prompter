@@ -109,6 +109,8 @@ the active app keeps the focus.
 | | Countdown to a recording | Cancel it. No file is made. |
 | | Recording | Stop and save. Finder does not open. |
 | | Rehearsing, saving, or cleaning up the voice | Nothing |
+| ⌃⌥⌘Space | Rehearsing or recording | Pause or resume the scroll. The recording goes on. |
+| ⌃⌥⌘→ | Rehearsing or recording | Go to the next paragraph |
 | ⌃⌥⌘T | Always | Show or hide the prompter, the same as the Prompter toggle |
 
 A take that you stop in a different way, or that ends by itself, still shows
@@ -122,13 +124,21 @@ To change a shortcut:
    the old shortcut, press Esc.
 
 The switch turns a shortcut off. The arrow beside a changed shortcut restores
-the default. The app remembers the settings. If macOS or another app has the
-combination, the app says so below the setting and keeps the old one. While
+the default. The app remembers the settings. If macOS, another app, or another of
+these shortcuts has the combination, the app says so below the setting and keeps the old one. While
 you type a new shortcut, none of these shortcuts work.
 
 A shortcut belongs to a key's position, so on a different keyboard layout the
 same key can show a different letter. Settings shows the letter for the layout
-in use. While a shortcut is on, other apps do not get that combination.
+in use.
+
+While the app listens for a combination, other apps do not get it. So it
+listens for ⌃⌥⌘R and ⌃⌥⌘T at all times, and for each of the others only at the
+times in the table. For example, ⌃⌥⌘→ works in Final Cut Pro when no take is
+running.
+
+While the prompter is hidden, ⌃⌥⌘Space decides whether the scroll goes on when
+you show it, and ⌃⌥⌘→ still moves the script.
 
 The app uses `RegisterEventHotKey`, which needs no permission. macOS tells the
 app only about these combinations, not about other keys.

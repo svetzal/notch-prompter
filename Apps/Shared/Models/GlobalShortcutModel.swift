@@ -20,6 +20,12 @@ final class GlobalShortcutModel {
     private(set) var capturing: GlobalCommand?
     private(set) var capture = ShortcutCapture()
 
+    /// The commands that can do something now. Only their shortcuts are
+    /// registered, so that other apps have the rest.
+    @ObservationIgnored var available: Set<GlobalCommand> = [] {
+        didSet { registerAvailable() }
+    }
+
     /// Read by every label, so that they follow a change of keyboard layout.
     private var layoutChanges = 0
 
@@ -50,9 +56,12 @@ final class GlobalShortcutModel {
     }
 
     /// Starts to listen. `onPress` gets each press, whichever app is active.
-    func start(onPress: @escaping (GlobalCommand) -> Void) {
+    /// Tries every shortcut once, so that one which cannot work says so now
+    /// and not in the middle of a take.
+    func start(available: Set<GlobalCommand>, onPress: @escaping (GlobalCommand) -> Void) {
         self.onPress = onPress
-        registerAll()
+        GlobalCommand.allCases.forEach(tryOut)
+        self.available = available
     }
 
     /// What to say beside a command's setting.
@@ -81,12 +90,13 @@ final class GlobalShortcutModel {
     func turn(_ command: GlobalCommand, on isOn: Bool) {
         refusals[command] = nil
         settings.turn(command, on: isOn)
-        registerAll()
+        tryOut(command)
+        registerAvailable()
     }
 
     func restoreDefault(of command: GlobalCommand) {
         change(command, to: command.defaultShortcut)
-        registerAll()
+        registerAvailable()
     }
 
     /// Waits for a new shortcut. Until it is typed, no shortcut works, so
@@ -102,7 +112,7 @@ final class GlobalShortcutModel {
     func cancelCapture() {
         guard capturing != nil else { return }
         endCapture()
-        registerAll()
+        registerAvailable()
     }
 
     private func handle(_ event: ShortcutKeyMonitor.KeyEvent) {
@@ -120,7 +130,7 @@ final class GlobalShortcutModel {
         case .captured(let shortcut):
             endCapture()
             change(command, to: shortcut)
-            registerAll()
+            registerAvailable()
         }
     }
 
@@ -137,10 +147,11 @@ final class GlobalShortcutModel {
             return refuse(shortcut, for: command, because: "“\(owner.summary)” has it.")
         }
         do {
-            hotKeys.unregister(try hotKeys.register(shortcut) {})
+            try tryOut(shortcut)
         } catch {
             return refuse(shortcut, for: command, because: error.localizedDescription)
         }
+        failures[command] = nil
         _ = settings.set(shortcut, for: command)
     }
 
@@ -150,22 +161,49 @@ final class GlobalShortcutModel {
 
     // MARK: - Registration
 
-    private func registerAll() {
-        unregisterAll()
-        failures = [:]
-        for command in GlobalCommand.allCases where settings[command].isOn {
+    /// Makes the registrations match what can do something now. A shortcut
+    /// that stays registered is not touched, so that one which is held down
+    /// is still known to be held.
+    private func registerAvailable() {
+        let wanted = capturing == nil ? available.filter { settings[$0].isOn } : []
+        for (command, registration) in registrations where !wanted.contains(command) {
+            hotKeys.unregister(registration)
+            registrations[command] = nil
+        }
+        for command in wanted where registrations[command] == nil {
             do {
                 registrations[command] = try hotKeys.register(settings[command].shortcut) { [weak self] in
                     self?.onPress(command)
                 }
+                failures[command] = nil
             } catch {
-                failures[command] = "\(label(for: command)) does not work. \(error.localizedDescription)"
-                Self.log.error("""
-                    The shortcut for \(command.rawValue, privacy: .public) was not registered: \
-                    \(error.localizedDescription, privacy: .public)
-                    """)
+                failed(command, error)
             }
         }
+    }
+
+    /// Finds out whether a command's shortcut can be registered, for a
+    /// command that may not need it until later.
+    private func tryOut(_ command: GlobalCommand) {
+        failures[command] = nil
+        guard settings[command].isOn, registrations[command] == nil else { return }
+        do {
+            try tryOut(settings[command].shortcut)
+        } catch {
+            failed(command, error)
+        }
+    }
+
+    private func tryOut(_ shortcut: GlobalShortcut) throws {
+        hotKeys.unregister(try hotKeys.register(shortcut) {})
+    }
+
+    private func failed(_ command: GlobalCommand, _ error: any Error) {
+        failures[command] = "\(label(for: command)) does not work. \(error.localizedDescription)"
+        Self.log.error("""
+            The shortcut for \(command.rawValue, privacy: .public) was not registered: \
+            \(error.localizedDescription, privacy: .public)
+            """)
     }
 
     private func unregisterAll() {

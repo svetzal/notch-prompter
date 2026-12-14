@@ -24,7 +24,14 @@ protocol TakeRecorder: AnyObject {
 @Observable
 final class PrompterController {
 
-    private(set) var session: TakeSession
+    private(set) var session: TakeSession {
+        didSet {
+            let available = session.availableGlobalCommands
+            if available != oldValue.availableGlobalCommands {
+                onAvailableCommandsChange?(available)
+            }
+        }
+    }
     private(set) var displays: [DisplayInfo] = []
 
     var settings: PrompterSettings {
@@ -41,6 +48,9 @@ final class PrompterController {
 
     /// The script being read, for naming and describing recordings.
     var script: TakeManifest.Script?
+
+    /// Called when the shortcuts that can do something change.
+    @ObservationIgnored var onAvailableCommandsChange: ((Set<GlobalCommand>) -> Void)?
 
     @ObservationIgnored weak var recorder: TakeRecorder?
     /// While a shortcut is being typed in the settings, its keys are not for the prompter.

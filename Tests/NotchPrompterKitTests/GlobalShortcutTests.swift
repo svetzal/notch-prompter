@@ -103,6 +103,36 @@ struct GlobalShortcutSettingsTests {
         #expect(GlobalCommand.allCases.allSatisfy { settings[$0].isOn && !$0.summary.isEmpty })
     }
 
+    @Test("the defaults are ⌃⌥⌘ with R, Space, →, and T", arguments: [
+        (GlobalCommand.record, 15, "⌃⌥⌘R"), (.toggleScroll, 49, "⌃⌥⌘Space"),
+        (.nextParagraph, 124, "⌃⌥⌘→"), (.togglePrompter, 17, "⌃⌥⌘T")
+    ] as [(GlobalCommand, UInt16, String)])
+    func defaultKeys(command: GlobalCommand, keyCode: UInt16, label: String) {
+        #expect(command.defaultShortcut.keyCode == keyCode)
+        // On a US keyboard.
+        #expect(command.defaultShortcut.label(character: label.suffix(1).lowercased()) == label)
+    }
+
+    @Test("a shortcut that another command has is refused, even when that command is off")
+    func duplicates() {
+        var settings = GlobalShortcuts()
+        settings.turn(.togglePrompter, on: false)
+        let before = settings
+        let taken = GlobalCommand.togglePrompter.defaultShortcut
+        #expect(settings.owner(of: taken, otherThan: .record) == .togglePrompter)
+        #expect(settings.owner(of: taken, otherThan: .togglePrompter) == nil)
+        #expect(settings.set(taken, for: .record) == false)
+        #expect(settings == before)
+    }
+
+    @Test("a default can be restored only while no other command has it")
+    func restoreTakenDefault() throws {
+        var settings = GlobalShortcuts()
+        _ = settings.set(try shortcut(3, .control), for: .record)
+        #expect(settings.set(GlobalCommand.record.defaultShortcut, for: .togglePrompter) == true)
+        #expect(settings.set(GlobalCommand.record.defaultShortcut, for: .record) == false)
+    }
+
     @Test("a command keeps its shortcut while it is off")
     func turnOff() throws {
         var settings = GlobalShortcuts()

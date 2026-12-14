@@ -11,6 +11,9 @@ All notable changes to this project are recorded here. The format follows
   stops and saves it, without bringing Notch Prompter forward, and a take
   stopped this way does not open Finder. Change it, turn it off, or restore
   it in Prompter Settings. It needs no new permission.
+- Control the scroll from any app: ⌃⌥⌘Space pauses and resumes it, and ⌃⌥⌘→
+  goes to the next paragraph, during a rehearsal or a recording. At other
+  times the app leaves these combinations to other apps.
 - Hide the prompter during a take, with the Prompter toggle, ⇧⌘P, or ⌃⌥⌘T
   from any app. The countdown or the recording goes on, the scroll keeps its
   place, and a small panel keeps showing the recording badge and the time.

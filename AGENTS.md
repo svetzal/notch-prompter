@@ -215,6 +215,11 @@ them.
   taps: they need a permission, and they would show the app every key.
 - The person is working in another app. Nothing that a shortcut starts may
   activate this app, take the focus, or open Finder.
+- Register a shortcut only while it can do something
+  (`TakeSession.availableGlobalCommands`), and unregister it at once after
+  that. Other apps use the same combinations: Final Cut Pro has ⌃⌥⌘M and
+  ⌃⌥⌘→. A shortcut that cannot be registered shows why beside its setting,
+  and never stops a take.
 - Register with `kEventHotKeyExclusive`, the only kind that macOS refuses.
   macOS also accepts a combination that it uses itself, such as ⌘Space, so
   compare with `CopySymbolicHotKeys` first (both seen on macOS 27.2).
