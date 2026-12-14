@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="tile" x2=".26" y2="1"><stop stop-color="#abffeb"/><stop offset="1" stop-color="#12b6b2"/></linearGradient>
+<linearGradient id="panel" x2="0" y2="1"><stop stop-color="#1d2631"/><stop offset="1" stop-color="#080b12"/></linearGradient>
+<linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff7962"/><stop offset="1" stop-color="#ff3544"/></linearGradient>
+<path id="shape" d="M512 100H384C176 100 100 176 100 384V640C100 848 176 924 384 924H640C848 924 924 848 924 640V384C924 176 848 100 640 100Z"/>
+<clipPath id="mask"><use href="#shape"/></clipPath>
+</defs>
+<use href="#shape" fill="url(#tile)"/>
+<g clip-path="url(#mask)">
+<path fill="#006267" opacity=".25" transform="translate(0 14)" id="shadow" d="M157 98Q214 99 214 176V575Q214 714 353 714H671Q810 714 810 575V176Q810 99 867 98Z"/>
+<use href="#shadow" transform="translate(0 -14)" fill="black"/>
+<path fill="url(#panel)" d="M150 92Q214 100 214 176V575Q214 714 353 714H671Q810 714 810 575V176Q810 100 874 92Z"/>
+<circle cx="512" cy="235" r="59" fill="#05070a"/><circle cx="512" cy="235" r="44" fill="url(#red)"/>
+<path d="M348 377H652M348 583H565" stroke="#828c97" stroke-width="56" stroke-linecap="round"/>
+<path d="M348 480H684" stroke="white" stroke-width="66" stroke-linecap="round"/>
+<use href="#shape" fill="none" stroke="white" stroke-opacity=".22" stroke-width="9"/></g></svg>
