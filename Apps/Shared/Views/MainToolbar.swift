@@ -26,7 +26,7 @@ struct MainToolbar: CustomizableToolbarContent {
             SpeedControl(prompter: model.prompter)
         }
         ToolbarItem(id: "settings", placement: .primaryAction) {
-            PrompterSettingsButton(prompter: model.prompter)
+            PrompterSettingsButton(prompter: model.prompter, shortcuts: model.shortcuts)
         }
         ToolbarItem(id: "videoEffects", placement: .primaryAction) {
             Button {
@@ -166,6 +166,7 @@ private struct SpeedControl: View {
 private struct PrompterSettingsButton: View {
 
     let prompter: PrompterController
+    let shortcuts: GlobalShortcutModel
     @State private var isPresented = false
 
     var body: some View {
@@ -174,9 +175,9 @@ private struct PrompterSettingsButton: View {
         } label: {
             Label("Prompter Settings", systemImage: "slider.horizontal.3")
         }
-        .help("Prompter settings: text size, lines, width, countdown, display, and keys")
+        .help("Prompter settings: text size, lines, width, countdown, display, keys, and shortcuts from any app")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
-            PrompterSettingsForm(prompter: prompter)
+            PrompterSettingsForm(prompter: prompter, shortcuts: shortcuts)
         }
     }
 }
@@ -196,7 +197,10 @@ private struct RecordButton: View {
                     Label("Stop", systemImage: "stop.fill")
                 }
                 .disabled(session.isFinishingTake)
-                .help("Stop (\(PrompterKeyCommand.stop.keyLabel) or \(Shortcuts.stop.label))")
+                .help(
+                    "Stop (\(PrompterKeyCommand.stop.keyLabel) or \(Shortcuts.stop.label)"
+                        + "\(model.shortcuts.hint(for: .record)))"
+                )
             } else {
                 Button {
                     model.prompter.record()
@@ -219,6 +223,6 @@ private struct RecordButton: View {
         if model.voice.isCleaningUp {
             return "Record waits until the voice clean-up is done"
         }
-        return "Count down, then record a take with the prompter (\(Shortcuts.record.label))"
+        return "Count down, then record a take with the prompter (\(Shortcuts.record.label)\(model.shortcuts.hint(for: .record)))"
     }
 }

@@ -92,6 +92,8 @@ final class CaptureModel {
     /// Whether the current take still wants a recording. Guards against a
     /// stop that arrives while the start is still on its way to the session.
     @ObservationIgnored private var wantsRecording = false
+    /// Whether Finder shows the current take when it is saved.
+    @ObservationIgnored private var revealsTake = true
     @ObservationIgnored private var eventListener: Task<Void, Never>?
     /// The take being recorded.
     @ObservationIgnored private var currentTake: CurrentTake?
@@ -304,7 +306,9 @@ final class CaptureModel {
             releaseDevices()
             await finishTake?(current.take)
             lastTake = current.take
-            NSWorkspace.shared.activateFileViewerSelecting([current.take.url])
+            if revealsTake {
+                NSWorkspace.shared.activateFileViewerSelecting([current.take.url])
+            }
         } else {
             current.take.discardIfEmpty()
         }
@@ -372,6 +376,7 @@ extension CaptureModel: TakeRecorder {
 
     func startRecording(script: TakeManifest.Script?) {
         wantsRecording = true
+        revealsTake = true
         isConfigurationLocked = true
         let pendingConfiguration = configuration
         let display = screen.displayToRecord
@@ -434,7 +439,8 @@ extension CaptureModel: TakeRecorder {
         }
     }
 
-    func stopRecording() {
+    func stopRecording(revealsTake: Bool) {
+        self.revealsTake = revealsTake
         wantsRecording = false
         gateway.stopRecording()
         stopScreen()

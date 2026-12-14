@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Record from any app with ⌃⌥⌘R. It starts a take, cancels its countdown, or
+  stops and saves it, without bringing Notch Prompter forward, and a take
+  stopped this way does not open Finder. Change it, turn it off, or restore
+  it in Prompter Settings. It needs no new permission.
 - A recording indicator on the prompter. A row under the script shows a red
   badge with REC and the time while a take records, and plain grey words for
   the countdown, a rehearsal, saving, and the voice clean-up. The badge, and

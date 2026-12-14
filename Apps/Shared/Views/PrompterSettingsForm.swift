@@ -1,11 +1,13 @@
 import NotchPrompterKit
 import SwiftUI
 
-/// The prompter's look and placement, and the keys reference, shown in the
+/// The prompter's look and placement, the shortcuts that work from any app,
+/// and the keys reference, shown in the
 /// toolbar's Prompter Settings popover. Speed lives in the toolbar itself.
 struct PrompterSettingsForm: View {
 
     @Bindable var prompter: PrompterController
+    let shortcuts: GlobalShortcutModel
 
     var body: some View {
         Form {
@@ -42,6 +44,7 @@ struct PrompterSettingsForm: View {
                     }
                 }
             }
+            GlobalShortcutSection(shortcuts: shortcuts)
             Section("Keys while the prompter shows") {
                 ForEach(PrompterKeyCommand.allCases, id: \.self) { command in
                     LabeledContent(command.summary) {
@@ -52,7 +55,7 @@ struct PrompterSettingsForm: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 320)
+        .frame(width: 380)
         .fixedSize(horizontal: false, vertical: true)
     }
 

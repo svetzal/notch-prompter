@@ -200,6 +200,20 @@ sync (`LatencyCompensation`, `SampleContinuity`).
   known times must keep each click within one millisecond, keep its
   duration, and keep its video packets.
 
+## Shortcuts from any app: rules
+
+`GlobalCommand` lists them, `GlobalShortcuts` holds their settings, and
+`TakeSession.perform` decides what each one does. `GlobalHotKeys` registers
+them.
+
+- Use `RegisterEventHotKey` only. Do not add global event monitors or event
+  taps: they need a permission, and they would show the app every key.
+- The person is working in another app. Nothing that a shortcut starts may
+  activate this app, take the focus, or open Finder.
+- Register with `kEventHotKeyExclusive`. macOS refuses nothing else. It also
+  accepts a combination that it uses itself, and then never delivers it, so
+  compare with `CopySymbolicHotKeys` first (both seen on macOS 27.2).
+
 ## Concurrency
 
 Swift 6 language mode with complete strict concurrency.
@@ -223,8 +237,9 @@ swift test && swiftlint lint --strict && xcodegen generate && \
     -configuration Debug -destination 'platform=macOS' build
 ```
 
-The gates cannot check the parts that need a camera, a microphone, or a
-notched screen: the panel flush with the top edge around the real notch,
+The gates cannot check the parts that need a camera, a microphone, a
+notched screen, or a person at the keyboard: the panel flush with the top edge around the real notch,
 effects state, an actual recording, the display's stream and its permission,
-the prompter's absence from `screen.mov`, and the shape of a vertical take.
+the prompter's absence from `screen.mov`, the shortcuts from
+any app, and the shape of a vertical take.
 After changing those paths, run the app and check them by hand.

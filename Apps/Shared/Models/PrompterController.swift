@@ -11,7 +11,8 @@ import Observation
 protocol TakeRecorder: AnyObject {
     /// Begins writing a movie for the take. Reports the end through `PrompterController.recordingDidEnd()`.
     func startRecording(script: TakeManifest.Script?)
-    func stopRecording()
+    /// `revealsTake` is whether the saved take is shown in Finder.
+    func stopRecording(revealsTake: Bool)
 }
 
 /// Runs the prompter: the panel, the keys, the countdown, and the take state.
@@ -42,6 +43,8 @@ final class PrompterController {
     var script: TakeManifest.Script?
 
     @ObservationIgnored weak var recorder: TakeRecorder?
+    /// While a shortcut is being typed in the settings, its keys are not for the prompter.
+    @ObservationIgnored var isTypingShortcut: () -> Bool = { false }
 
     @ObservationIgnored private var document = PrompterDocument(blocks: [])
     @ObservationIgnored private var panel: PrompterPanel?
@@ -151,6 +154,12 @@ final class PrompterController {
         perform(session.stop(at: .now))
     }
 
+    /// A shortcut was pressed, whichever app is active. Nothing here may
+    /// activate this app: the person is working in another one.
+    func perform(_ command: GlobalCommand, canRecord: Bool) {
+        perform(session.perform(command, canRecord: canRecord, at: .now))
+    }
+
     /// The saved take's voice clean-up has started.
     func voiceCleanUpDidStart() {
         session.voiceCleanUpDidStart()
@@ -168,7 +177,7 @@ final class PrompterController {
 
     @discardableResult
     func handle(_ key: PrompterKeyCommand) -> Bool {
-        guard session.isPrompterVisible else { return false }
+        guard session.isPrompterVisible, !isTypingShortcut() else { return false }
         let now = Date.now
         switch key {
         case .togglePlayback: perform(session.togglePlayback(at: now))
@@ -195,7 +204,8 @@ final class PrompterController {
             case .hidePrompter: hidePanel()
             case .scheduleCountdownEnd(let endsAt): scheduleCountdownEnd(endsAt)
             case .startRecording: recorder?.startRecording(script: script)
-            case .stopRecording: recorder?.stopRecording()
+            case .stopRecording(let revealsTake): recorder?.stopRecording(revealsTake: revealsTake)
+            case .signalCannotRecord: NSSound.beep()
             }
         }
         if session.phase != .ready, session.phase != .hidden {

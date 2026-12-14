@@ -44,7 +44,7 @@ struct TakeSessionTests {
     func stopRecordedTake() {
         var session = makeSession(countdown: 0)
         _ = session.begin(.recording, at: at(0))
-        #expect(session.stop(at: at(2)) == [.stopRecording])
+        #expect(session.stop(at: at(2)) == [.stopRecording(revealsTake: true)])
         #expect(session.phase == .finishing)
         #expect(session.isTakeInProgress)
         #expect(session.stop(at: at(2.5)) == [])
@@ -350,5 +350,69 @@ struct VoiceCleanUpPhaseTests {
         #expect(!session.isFinishingTake)
         _ = session.stop(at: at(1))
         #expect(session.isFinishingTake)
+    }
+}
+
+@Suite("Record or stop from any app")
+struct GlobalRecordTests {
+
+    @Test("with the prompter hidden or ready, it starts a take as Record does")
+    func starts() {
+        var session = makeSession()
+        #expect(session.perform(.record, canRecord: true, at: at(0)) == [.showPrompter, .scheduleCountdownEnd(at(3))])
+        #expect(session.phase == .countingDown(.recording, endsAt: at(3)))
+
+        session = makeSession()
+        _ = session.showPrompter()
+        #expect(session.perform(.record, canRecord: true, at: at(0)) == [.scheduleCountdownEnd(at(3))])
+    }
+
+    @Test("when a take cannot start, it gives a signal and changes nothing")
+    func cannotStart() {
+        var session = makeSession()
+        #expect(session.perform(.record, canRecord: false, at: at(0)) == [.signalCannotRecord])
+        #expect(session == makeSession())
+        _ = session.showPrompter()
+        #expect(session.perform(.record, canRecord: false, at: at(0)) == [.signalCannotRecord])
+        #expect(session.phase == .ready)
+    }
+
+    @Test("during the countdown to a take, it cancels, and nothing is recorded")
+    func cancelsCountdown() {
+        var session = makeSession()
+        _ = session.begin(.recording, at: at(0))
+        #expect(session.perform(.record, canRecord: false, at: at(1)) == [])
+        #expect(session.phase == .ready)
+        #expect(session.countdownDidEnd(scheduledFor: at(3), at: at(3)) == [])
+    }
+
+    @Test("while a take records, it stops it, and the take is not shown in Finder")
+    func stops() {
+        var session = makeSession(countdown: 0)
+        _ = session.begin(.recording, at: at(0))
+        session.recordingDidStart(at: at(0))
+        #expect(session.perform(.record, canRecord: false, at: at(5)) == [.stopRecording(revealsTake: false)])
+        #expect(session.phase == .finishing)
+    }
+
+    @Test("a rehearsal, its countdown, saving, and a voice clean-up go on undisturbed")
+    func leavesTheRestAlone() {
+        func expectUndisturbed(_ session: TakeSession, sourceLocation: SourceLocation = #_sourceLocation) {
+            var after = session
+            #expect(after.perform(.record, canRecord: true, at: at(9)) == [], sourceLocation: sourceLocation)
+            #expect(after == session, sourceLocation: sourceLocation)
+        }
+        var session = makeSession()
+        _ = session.begin(.rehearsal, at: at(0))
+        expectUndisturbed(session)
+        _ = session.countdownDidEnd(scheduledFor: at(3), at: at(3))
+        expectUndisturbed(session)
+
+        session = makeSession(countdown: 0)
+        _ = session.begin(.recording, at: at(0))
+        _ = session.stop(at: at(5))
+        expectUndisturbed(session)
+        session.voiceCleanUpDidStart()
+        expectUndisturbed(session)
     }
 }

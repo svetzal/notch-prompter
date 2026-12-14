@@ -49,7 +49,8 @@ scheme.
    it under Screen Recording.
 3. Click Record in the toolbar, or press ⌘R. After the countdown, the
    prompter scrolls and the recording runs. Click Stop or press Esc to stop
-   both. Finder shows the new movie, or the take's folder.
+   both. Finder shows the new movie, or the take's folder. To record another
+   app, press ⌃⌥⌘R in that app instead (see Shortcuts from any app).
 
 Rehearse (⇧⌘R, or Space while the prompter shows) runs the prompter without
 recording. The Prompter toggle (⇧⌘P) puts the panel up without starting it,
@@ -68,7 +69,7 @@ Control-click the toolbar, or choose View > Customize Toolbar.
 | Optional | Mic Modes, which opens the system Microphone Modes panel. It is not in the toolbar by default; add it with Customize Toolbar. |
 
 Prompter Settings holds the text size, the number of lines, the width, the
-countdown, the display, and the keys reference. Video Effects opens the
+countdown, the display, the shortcuts from any app, and the keys reference. Video Effects opens the
 system Video Effects panel. Record becomes Stop while a countdown, a run, or
 saving is under way. Each control's tooltip names its keyboard shortcut.
 
@@ -93,7 +94,42 @@ The keys work while Notch Prompter is the active app. The prompter panel
 never takes focus, so the main window keeps it. While the prompter is ready
 and the script editor has focus, keys go to the editor; once a run starts,
 they go to the prompter. Keys typed into other apps do not reach it, because
-that would need Accessibility permission.
+that would need Accessibility permission. The shortcuts in the next section
+are the exception.
+
+### Shortcuts from any app
+
+These work whichever app is active. Notch Prompter does not come forward, and
+the active app keeps the focus.
+
+| Shortcut | When | Action |
+| --- | --- | --- |
+| ⌃⌥⌘R | Nothing is running | Show the prompter, count down, and record. If a take cannot start, the Mac makes its alert sound. |
+| | Countdown to a recording | Cancel it. No file is made. |
+| | Recording | Stop and save. Finder does not open. |
+| | Rehearsing, saving, or cleaning up the voice | Nothing |
+
+A take that you stop in a different way, or that ends by itself, still shows
+in Finder. Last take always shows the newest take.
+
+To change a shortcut:
+
+1. Open Prompter Settings in the toolbar.
+2. Under Shortcuts from any app, click the shortcut.
+3. Press the new keys, and let them go. They must include ⌃, ⌥, or ⌘. To keep
+   the old shortcut, press Esc.
+
+The switch turns a shortcut off. The arrow beside a changed shortcut restores
+the default. The app remembers the settings. If macOS or another app has the
+combination, the app says so below the setting and keeps the old one. While
+you type a new shortcut, none of these shortcuts work.
+
+A shortcut belongs to a key's position, so on a different keyboard layout the
+same key can show a different letter. Settings shows the letter for the layout
+in use. While a shortcut is on, other apps do not get that combination.
+
+The app uses `RegisterEventHotKey`, which needs no permission. macOS tells the
+app only about these combinations, not about other keys.
 
 ## Scripts
 

@@ -10,17 +10,20 @@ final class AppModel {
     let prompter: PrompterController
     let capture: CaptureModel
     let voice: VoiceModel
+    let shortcuts: GlobalShortcutModel
 
     init(
         library: ScriptLibrary = ScriptLibrary(),
         prompter: PrompterController = PrompterController(),
         capture: CaptureModel = CaptureModel(),
-        voice: VoiceModel = VoiceModel()
+        voice: VoiceModel = VoiceModel(),
+        shortcuts: GlobalShortcutModel = GlobalShortcutModel()
     ) {
         self.library = library
         self.prompter = prompter
         self.capture = capture
         self.voice = voice
+        self.shortcuts = shortcuts
         prompter.setDocument(library.document)
         prompter.script = library.selectedForTake
         library.onChange = { [weak prompter, weak library] in
@@ -37,6 +40,11 @@ final class AppModel {
         capture.onRecordingEnded = { [weak prompter] in prompter?.recordingDidEnd() }
         capture.prompterWindowID = { [weak prompter] in prompter?.panelWindowID }
         capture.finishTake = { [weak self] take in await self?.cleanUpVoice(of: take) }
+        prompter.isTypingShortcut = { [weak shortcuts] in shortcuts?.capturing != nil }
+        shortcuts.start { [weak self] command in
+            guard let self else { return }
+            self.prompter.perform(command, canRecord: canRecord)
+        }
         voice.recoverInterruptedCleanUps(in: RecordingFolder.url)
         Task { await capture.start() }
     }

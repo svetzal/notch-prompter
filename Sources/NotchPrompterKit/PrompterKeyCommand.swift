@@ -12,17 +12,6 @@ public enum PrompterKeyCommand: Equatable, Sendable, CaseIterable {
     case largerText
     case smallerText
 
-    /// Modifier keys held with a key press.
-    public struct Modifiers: OptionSet, Sendable {
-        public let rawValue: Int
-        public init(rawValue: Int) { self.rawValue = rawValue }
-
-        public static let command = Modifiers(rawValue: 1 << 0)
-        public static let shift = Modifiers(rawValue: 1 << 1)
-        public static let option = Modifiers(rawValue: 1 << 2)
-        public static let control = Modifiers(rawValue: 1 << 3)
-    }
-
     // AppKit's private-use characters for special keys (NSUpArrowFunctionKey and friends).
     static let upArrow: Character = "\u{F700}"
     static let downArrow: Character = "\u{F701}"
@@ -36,7 +25,7 @@ public enum PrompterKeyCommand: Equatable, Sendable, CaseIterable {
     ///
     /// Shift is ignored so that `+` (shift-`=`) works on any layout. Control
     /// and Option combinations are never claimed.
-    public init?(characters: String, modifiers: Modifiers) {
+    public init?(characters: String, modifiers: KeyModifiers) {
         guard characters.count == 1, let key = characters.first,
               modifiers.isDisjoint(with: [.control, .option]) else { return nil }
         let command = if modifiers.contains(.command) {

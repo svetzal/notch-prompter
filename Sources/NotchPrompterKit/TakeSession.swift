@@ -47,7 +47,10 @@ public struct TakeSession: Equatable, Sendable {
         /// Call ``TakeSession/countdownDidEnd(scheduledFor:at:)`` at this moment.
         case scheduleCountdownEnd(Date)
         case startRecording
-        case stopRecording
+        /// `revealsTake` is whether the saved take is shown in Finder, which brings Finder forward.
+        case stopRecording(revealsTake: Bool)
+        /// Say, without a window, that a take cannot start now.
+        case signalCannotRecord
     }
 
     public private(set) var phase: Phase = .hidden
@@ -144,8 +147,37 @@ public struct TakeSession: Equatable, Sendable {
         }
     }
 
+    /// A shortcut pressed in any app, perhaps while this one is out of sight.
+    ///
+    /// `canRecord` is whether the camera, the display, and the voice
+    /// clean-up allow a take. It matters only when one would start.
+    public mutating func perform(_ command: GlobalCommand, canRecord: Bool, at now: Date) -> [Command] {
+        switch command {
+        case .record: toggleRecording(canRecord: canRecord, at: now)
+        }
+    }
+
+    /// Starts a take, cancels its countdown, or stops it. A rehearsal, and a
+    /// take that is being saved, go on undisturbed.
+    ///
+    /// The person is in another app, so the take is not shown in Finder.
+    private mutating func toggleRecording(canRecord: Bool, at now: Date) -> [Command] {
+        switch phase {
+        case .hidden, .ready:
+            canRecord ? begin(.recording, at: now) : [.signalCannotRecord]
+        case .countingDown(.recording, _), .live(.recording, _):
+            stop(at: now, revealsTake: false)
+        case .countingDown(.rehearsal, _), .live(.rehearsal, _), .finishing, .cleaningUpVoice:
+            []
+        }
+    }
+
     /// Esc: stop whatever is running, or hide the prompter if nothing is.
     public mutating func stop(at now: Date) -> [Command] {
+        stop(at: now, revealsTake: true)
+    }
+
+    private mutating func stop(at now: Date, revealsTake: Bool) -> [Command] {
         switch phase {
         case .hidden, .finishing, .cleaningUpVoice:
             return []
@@ -162,7 +194,7 @@ public struct TakeSession: Equatable, Sendable {
         case .live(.recording, _):
             scroll.pause(at: now)
             phase = .finishing
-            return [.stopRecording]
+            return [.stopRecording(revealsTake: revealsTake)]
         }
     }
 
